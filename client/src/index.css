@@ -1,0 +1,409 @@
+/* =========================================================
+   2T LUKA E-Ticaret — Global CSS
+   Theme.js paleti ile %100 uyumlu (Indigo + Slate)
+   ========================================================= */
+
+/* --- Design Tokens (theme.js ile aynı) --- */
+:root {
+  --color-primary: #0F172A;        /* Deep Slate */
+  --color-primary-light: #334155;
+  --color-secondary: #6366F1;      /* Indigo */
+  --color-secondary-light: #818CF8;
+  --color-secondary-dark: #4F46E5;
+  --color-success: #10B981;
+  --color-warning: #F59E0B;
+  --color-error: #EF4444;
+  --color-info: #3B82F6;
+  --color-bg: #F8FAFC;
+  --color-paper: #FFFFFF;
+  --color-text-primary: #1E293B;
+  --color-text-secondary: #64748B;
+  --color-text-disabled: #94A3B8;
+  --color-divider: rgba(100, 116, 139, 0.1);
+}
+
+/* --- Reset --- */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  font-family: 'Plus Jakarta Sans', 'Inter', 'Roboto', Arial, sans-serif;
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- Scrollbar (Indigo aksanlı) --- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 10px;
+  border: 2px solid var(--color-bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-secondary);
+}
+
+/* --- Links (palette ile uyumlu) --- */
+a {
+  color: var(--color-secondary);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+a:hover {
+  color: var(--color-secondary-dark);
+}
+
+/* --- Focus (Indigo erişilebilirlik) --- */
+*:focus-visible {
+  outline: 2px solid var(--color-secondary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button:focus,
+.MuiButtonBase-root:focus {
+  outline: none; /* MUI kendi focus ring'ini yönetiyor */
+}
+
+/* --- Seçim rengi --- */
+::selection {
+  background: rgba(99, 102, 241, 0.2);
+  color: var(--color-primary);
+}
+
+/* --- Yükleme / Skeleton --- */
+.loading-spinner {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 200px;
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(100, 116, 139, 0.08) 25%,
+    rgba(100, 116, 139, 0.15) 50%,
+    rgba(100, 116, 139, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s infinite;
+  border-radius: 8px;
+}
+
+@keyframes skeleton-loading {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* --- Animasyonlar --- */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-50px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(50px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+@keyframes gentleGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+  50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0.12); }
+}
+
+.fade-in       { animation: fadeIn 0.6s ease-out; }
+.slide-in-left { animation: slideInLeft 0.6s ease-out; }
+.slide-in-right{ animation: slideInRight 0.6s ease-out; }
+.pulse         { animation: pulse 2s infinite; }
+
+/* --- Yardımcı sınıflar --- */
+.text-center { text-align: center !important; }
+.text-left   { text-align: left !important; }
+.text-right  { text-align: right !important; }
+.d-flex      { display: flex !important; }
+.d-block     { display: block !important; }
+.d-none      { display: none !important; }
+.w-100       { width: 100% !important; }
+.h-100       { height: 100% !important; }
+
+.mb-0 { margin-bottom: 0 !important; }
+.mb-1 { margin-bottom: 8px !important; }
+.mb-2 { margin-bottom: 16px !important; }
+.mb-3 { margin-bottom: 24px !important; }
+.mb-4 { margin-bottom: 32px !important; }
+.mb-5 { margin-bottom: 40px !important; }
+
+.mt-0 { margin-top: 0 !important; }
+.mt-1 { margin-top: 8px !important; }
+.mt-2 { margin-top: 16px !important; }
+.mt-3 { margin-top: 24px !important; }
+.mt-4 { margin-top: 32px !important; }
+.mt-5 { margin-top: 40px !important; }
+
+.p-0 { padding: 0 !important; }
+.p-1 { padding: 8px !important; }
+.p-2 { padding: 16px !important; }
+.p-3 { padding: 24px !important; }
+.p-4 { padding: 32px !important; }
+
+/* --- Status badges (palette ile uyumlu) --- */
+.status-active,
+.status-completed {
+  background: var(--color-success);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.status-pending {
+  background: var(--color-warning);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.status-inactive {
+  background: var(--color-text-disabled);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.status-error {
+  background: var(--color-error);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* --- Fiyat görünümleri --- */
+.price-original {
+  text-decoration: line-through;
+  color: var(--color-text-disabled);
+  font-size: 0.9em;
+}
+
+.price-sale {
+  color: var(--color-error);
+  font-weight: 800;
+  font-size: 1.1em;
+}
+
+.price-discount {
+  background: var(--color-error);
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  margin-left: 8px;
+  letter-spacing: 0.02em;
+}
+
+/* --- Cart Badge (theme uyumlu) --- */
+.cart-badge {
+  background: var(--color-secondary);
+  color: #fff;
+  border-radius: 999px;
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0 6px;
+}
+
+/* --- Responsive Grid --- */
+.responsive-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+@media (max-width: 600px) {
+  .responsive-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+  }
+}
+
+/* --- Mobile Responsive --- */
+@media (max-width: 768px) {
+  body { font-size: 14px; }
+  .hide-mobile { display: none !important; }
+  .show-mobile { display: block !important; }
+}
+
+@media (min-width: 769px) {
+  .hide-desktop { display: none !important; }
+  .show-desktop { display: block !important; }
+}
+
+/* --- Print --- */
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+}
+
+/* --- Reduced Motion --- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- Toastify renk uyumu (Indigo aksanlı) --- */
+.Toastify__toast {
+  border-radius: 12px !important;
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
+  font-weight: 600 !important;
+}
+
+.Toastify__toast--success { background: var(--color-success) !important; }
+.Toastify__toast--error   { background: var(--color-error)   !important; }
+.Toastify__toast--warning { background: var(--color-warning) !important; }
+.Toastify__toast--info    { background: var(--color-info)    !important; }
+
+/* --- Swiper / Slick custom dots ve okları palette ile uyumlu --- */
+.swiper-pagination-bullet {
+  background: var(--color-text-disabled) !important;
+  opacity: 1 !important;
+}
+
+.swiper-pagination-bullet-active {
+  background: var(--color-secondary) !important;
+}
+
+.swiper-button-next,
+.swiper-button-prev {
+  color: var(--color-secondary) !important;
+}
+
+/* --- Image lazy fade --- */
+.lazy-load-image-background {
+  display: inline-block !important;
+}
+
+/* --- Sayfa yumuşak geçişleri --- */
+@media (min-width: 769px) {
+  html { scroll-behavior: smooth; }
+}
+
+/* =========================================================
+   Premium Effects — sadece kullanilanlar
+   ========================================================= */
+
+/* --- Glassmorphism Kartlar --- */
+.glass-card {
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 20px;
+  box-shadow: 0 8px 32px rgba(99, 102, 241, 0.08);
+}
+
+/* --- Noise Texture Overlay --- */
+.noise-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  border-radius: inherit;
+  z-index: 1;
+}
+
+/* --- Product Card Shine --- */
+.card-shine {
+  position: relative;
+  overflow: hidden;
+}
+.card-shine::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(
+    to bottom right,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 40%,
+    rgba(255, 255, 255, 0.15) 50%,
+    rgba(255, 255, 255, 0) 60%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: rotate(30deg);
+  transition: transform 0.6s ease;
+  z-index: 5;
+  pointer-events: none;
+}
+.card-shine:hover::before {
+  transform: rotate(30deg) translate(50%, 50%);
+}
+
+/* --- Product Card Wrapper (framer-motion yerine) --- */
+.product-card-wrapper {
+  transition: transform 0.3s ease;
+}
+.product-card-wrapper:hover {
+  transform: translateY(-8px);
+}

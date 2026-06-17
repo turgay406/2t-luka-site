@@ -1,0 +1,37 @@
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: 2t-luka-mongo
+    restart: unless-stopped
+    ports:
+      - "27018:27017"
+    volumes:
+      - 2t-luka-mongo-data:/data/db
+    networks:
+      - appnet
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: 2t-luka-app
+    depends_on:
+      - mongo
+    env_file:
+      - .env
+    environment:
+      PORT: 5000
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/ecommerce-platform
+    networks:
+      - appnet
+    ports:
+      - "5050:5000"
+    restart: unless-stopped
+
+volumes:
+  2t-luka-mongo-data:
+
+networks:
+  appnet:
+    driver: bridge

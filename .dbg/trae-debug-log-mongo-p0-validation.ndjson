@@ -1,0 +1,3 @@
+{"sessionId": "mongo-p0-validation", "runId": "pre-fix", "hypothesisId": "C", "location": "server-standalone.js", "msg": "[DEBUG] requireAdmin entry", "data": {"path": "/api/admin/products", "hasToken": false, "dbReady": true}, "ts": 1781190526195}
+{"sessionId": "mongo-p0-validation", "runId": "pre-fix", "hypothesisId": "C", "location": "server-standalone.js", "msg": "[DEBUG] requireAdmin entry", "data": {"path": "/api/admin/products", "hasToken": true, "dbReady": true}, "ts": 1781190532350}
+{"sessionId": "mongo-p0-validation", "runId": "pre-fix", "hypothesisId": "C", "location": "server-standalone.js", "msg": "[DEBUG] requireAdmin error", "data": {"path": "/api/admin/products", "message": "jwt malformed"}, "ts": 1781190532351}

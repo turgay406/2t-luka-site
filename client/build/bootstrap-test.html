@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bootstrap Test</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 24px; background: #f8fafc; color: #0f172a; }
+      .ok { color: #15803d; }
+      .info { color: #1d4ed8; }
+      .err { color: #b91c1c; }
+      pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; overflow: auto; }
+    </style>
+    <script>
+      window.__testLog = function(message, type) {
+        var el = document.getElementById('log');
+        if (!el) return;
+        var row = document.createElement('div');
+        row.className = type || 'info';
+        row.textContent = message;
+        el.appendChild(row);
+      };
+      window.__dbgReport = function(hypothesisId, msg, data) {
+        fetch('http://127.0.0.1:7778/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: 'loading-stuck',
+            runId: 'pre-fix',
+            hypothesisId: hypothesisId,
+            location: 'client/public/bootstrap-test.html',
+            msg: '[DEBUG] ' + msg,
+            data: data || {},
+            ts: Date.now()
+          })
+        }).catch(function() {});
+      };
+      window.__dbgReport('T', 'bootstrap test html loaded', { href: window.location.href });
+    </script>
+    <script>
+      window.addEventListener('DOMContentLoaded', function() {
+        var status = document.getElementById('status');
+        if (window.__testLog) window.__testLog('DOMContentLoaded alindi', 'ok');
+
+        fetch('/bootstrap-test.js', { cache: 'no-store' })
+          .then(function(response) {
+            if (window.__testLog) window.__testLog('JS fetch status: ' + response.status, 'ok');
+            window.__dbgReport('T', 'bootstrap test fetch success', { status: response.status });
+            return response.text();
+          })
+          .then(function(text) {
+            if (window.__testLog) window.__testLog('JS fetch length: ' + text.length, 'ok');
+            var script = document.createElement('script');
+            script.src = '/bootstrap-test.js?ts=' + Date.now();
+            script.onload = function() {
+              if (status) {
+                status.textContent = 'Harici JS basariyla yuklendi ve calisti.';
+                status.className = 'ok';
+              }
+              if (window.__testLog) window.__testLog('Dinamik script onload tetiklendi', 'ok');
+              window.__dbgReport('T', 'bootstrap test dynamic script load', {});
+            };
+            script.onerror = function() {
+              if (status) {
+                status.textContent = 'Harici JS yuklenemedi.';
+                status.className = 'err';
+              }
+              if (window.__testLog) window.__testLog('Dinamik script onerror tetiklendi', 'err');
+              window.__dbgReport('T', 'bootstrap test dynamic script error', {});
+            };
+            document.head.appendChild(script);
+          })
+          .catch(function(error) {
+            if (status) {
+              status.textContent = 'JS dosyasi fetch ile alinamadi.';
+              status.className = 'err';
+            }
+            if (window.__testLog) window.__testLog('JS fetch hatasi: ' + error, 'err');
+            window.__dbgReport('T', 'bootstrap test fetch error', { error: String(error) });
+          });
+      });
+    </script>
+  </head>
+  <body>
+    <h1>Bootstrap Test</h1>
+    <p>Bu sayfa basit bir harici JS dosyasinin calisip calismadigini test eder.</p>
+    <div id="status" class="info">Bekleniyor...</div>
+    <script>
+      document.getElementById('status').textContent = 'Inline body script calisti.';
+      document.getElementById('status').className = 'ok';
+      window.__testLog && window.__testLog('Inline body script calisti', 'ok');
+      window.__dbgReport && window.__dbgReport('T', 'bootstrap test inline body script', {});
+    </script>
+    <pre id="log"></pre>
+  </body>
+  </html>

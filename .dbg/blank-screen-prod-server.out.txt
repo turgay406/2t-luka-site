@@ -1,0 +1,21 @@
+[Debug Server] Trying http://127.0.0.1:7777...
+[Debug Server] Port 7777 occupied, trying 7778...
+[Debug Server] Trying http://127.0.0.1:7778...
+[Debug Server] Listening on http://127.0.0.1:7778
+@@DEBUG_SERVER_INFO
+{
+  "base_url": "http://127.0.0.1:7778",
+  "api_url": "http://127.0.0.1:7778/event",
+  "session_id": "blank-screen-prod",
+  "log_dir": "C:\\Users\\Turgay Taskiran\\Desktop\\2t site luka\\.dbg",
+  "log_file": "C:\\Users\\Turgay Taskiran\\Desktop\\2t site luka\\.dbg/trae-debug-log-blank-screen-prod.ndjson",
+  "env_file": "C:\\Users\\Turgay Taskiran\\Desktop\\2t site luka\\.dbg\\blank-screen-prod.env",
+  "endpoints": {
+    "POST /event": "Submit log event",
+    "GET /health": "Server health check",
+    "GET /logs": "Get all logs (supports ?last=N&hypothesisId=X&runId=Y)",
+    "DELETE /logs": "Clear all logs for this session"
+  }
+}
+@@END_DEBUG_SERVER_INFO
+[Debug Server] Idle for 1200s, exiting...

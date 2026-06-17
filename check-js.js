@@ -1,0 +1,11 @@
+const fs = require('fs');
+const js = fs.readFileSync('c:\\Users\\Turgay Taskiran\\Desktop\\2t site luka\\client\\build\\static\\js\\main.de79a503.js', 'utf8');
+console.log('JS file size:', js.length, 'bytes');
+console.log('First 300 chars:', js.substring(0, 300));
+console.log('---');
+console.log('Last 300 chars:', js.substring(js.length - 300));
+console.log('---');
+console.log('Contains ReactDOM:', js.includes('ReactDOM'));
+console.log('Contains createRoot:', js.includes('createRoot'));
+console.log('Contains ErrorBoundary:', js.includes('ErrorBoundary'));
+console.log('Contains App component:', js.includes('App component rendering'));
