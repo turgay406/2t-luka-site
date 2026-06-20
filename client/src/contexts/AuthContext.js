@@ -83,6 +83,12 @@ const authReducer = (state, action) => {
       };
     case 'UPDATE_PROFILE':
     case 'UPDATE_FAVORITES':
+      if (state.token && state.user) {
+        localStorage.setItem(AUTH_BOOTSTRAP_KEY, JSON.stringify({
+          token: state.token,
+          user: { ...state.user, ...action.payload }
+        }));
+      }
       return {
         ...state,
         user: { ...state.user, ...action.payload }
@@ -380,10 +386,13 @@ export const AuthProvider = ({ children }) => {
       };
 
       const res = await axios.post(`${API_BASE_URL}/api/users/addresses`, addressData, config);
+      const addresses = Array.isArray(res.data?.addresses)
+        ? res.data.addresses
+        : [...(state.user?.addresses || []), res.data?.address].filter(Boolean);
 
       dispatch({
         type: 'UPDATE_PROFILE',
-        payload: { addresses: res.data.addresses }
+        payload: { addresses }
       });
 
       return { success: true, data: res.data };

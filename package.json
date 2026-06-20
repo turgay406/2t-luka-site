@@ -5,12 +5,22 @@
   "main": "server.js",
   "scripts": {
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "dev:local-demo": "concurrently \"npm run server:dev-demo\" \"npm run client:local-demo\"",
     "server": "node server-standalone.js",
     "server:dev": "nodemon server-standalone.js",
+    "server:dev-demo": "powershell -ExecutionPolicy Bypass -Command \"$env:NODE_ENV='development'; $env:HOST='127.0.0.1'; $env:PORT='5000'; $env:DEMO_MODE='true'; nodemon server-standalone.js\"",
     "client": "cd client && npm start",
+    "client:local-demo": "powershell -ExecutionPolicy Bypass -Command \"$env:BROWSER='none'; $env:HOST='127.0.0.1'; $env:WDS_SOCKET_HOST='127.0.0.1'; Set-Location client; npm start\"",
     "build": "cd client && npm run build",
+    "build:stable": "cd client && npm run build",
     "install-all": "npm install && cd client && npm install",
-    "start": "node server-standalone.js"
+    "start": "node server-standalone.js",
+    "start:dev-demo:5000": "powershell -ExecutionPolicy Bypass -Command \"$env:NODE_ENV='development'; $env:HOST='127.0.0.1'; $env:PORT='5000'; $env:DEMO_MODE='true'; node server-standalone.js\"",
+    "ports:stop": "powershell -ExecutionPolicy Bypass -File scripts/stop-project-ports.ps1",
+    "archive:noise": "powershell -ExecutionPolicy Bypass -File scripts/archive-noise.ps1",
+    "clean:reset": "npm run ports:stop && npm run archive:noise",
+    "start:clean-dev-demo": "npm run ports:stop && npm run build && npm run dev:local-demo",
+    "start:clean-dev-demo:5000": "npm run ports:stop && npm run build && npm run start:dev-demo:5000"
   },
   "dependencies": {
     "axios": "^1.6.0",

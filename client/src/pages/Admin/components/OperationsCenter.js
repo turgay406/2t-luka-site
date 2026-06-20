@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Container, Typography, Grid, Paper, Box, Stack, Chip, Button,
   FormControlLabel, Switch, Table, TableBody, TableCell, TableHead, TableRow, CircularProgress
@@ -13,7 +13,7 @@ import { fetchWithTimeout } from '../../../utils/fetchWithTimeout';
 const reportOperationsDebug = () => {};
 // #endregion
 
-const shippingPartners = [
+const fallbackShippingPartners = [
   { name: 'Yurtici', eta: '1-2 gun', status: 'Aktif' },
   { name: 'MNG', eta: '1-3 gun', status: 'Aktif' },
   { name: 'UPS', eta: '2-4 gun', status: 'Hazir' },
@@ -36,43 +36,66 @@ const OperationsCenter = () => {
     designEditor: true,
     paymentLinks: true,
   });
+  const [shippingPartners, setShippingPartners] = useState(fallbackShippingPartners);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const load = async (signal) => {
+  const load = useCallback(async (signal) => {
     try {
       setLoading(true);
       // #region debug-point D:operations-load-start
       reportOperationsDebug('operations load start', { loading: true });
       // #endregion
-      const res = await fetchWithTimeout('/api/admin/operations/modules', { signal }, 4000);
+      const [modulesRes, shippingRes] = await Promise.all([
+        fetchWithTimeout('/api/admin/operations/modules', { signal }, 4000),
+        fetchWithTimeout('/api/shipping/providers', { signal }, 4000)
+      ]);
       // #region debug-point D:operations-load-response
-      reportOperationsDebug('operations load response', { ok: res.ok, status: res.status });
+      reportOperationsDebug('operations load response', { modulesOk: modulesRes.ok, shippingOk: shippingRes.ok });
       // #endregion
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || 'Operasyon ayarları alınamadı');
+      const modulesData = await modulesRes.json().catch(() => ({}));
+      const shippingData = await shippingRes.json().catch(() => ([]));
+      if (!modulesRes.ok) throw new Error(modulesData?.message || 'Operasyon ayarlari alinamadi');
       // #region debug-point D:operations-load-success
-      reportOperationsDebug('operations load success', { keys: Object.keys(data?.modules || {}).length });
+      reportOperationsDebug('operations load success', {
+        keys: Object.keys(modulesData?.modules || {}).length,
+        shippingProviders: Array.isArray(shippingData) ? shippingData.length : -1
+      });
       // #endregion
-      if (data?.modules) setModules((prev) => ({ ...prev, ...data.modules }));
+      if (modulesData?.modules) setModules((prev) => ({ ...prev, ...modulesData.modules }));
+      if (Array.isArray(shippingData) && shippingData.length) {
+        setShippingPartners(shippingData.map((provider) => ({
+          name: provider?.name || provider?.code || 'Saglayici',
+          eta: provider?.time || 'Kurallara gore',
+          status: provider?.isActive ? 'Aktif' : 'Pasif'
+        })));
+      } else {
+        setShippingPartners(fallbackShippingPartners);
+      }
     } catch (error) {
       // #region debug-point D:operations-load-error
       reportOperationsDebug('operations load error', { message: error?.message || 'unknown-error', aborted: error?.name === 'AbortError' });
       // #endregion
       if (error?.name !== 'AbortError') toast.warning(error?.message || 'Operasyon modulleri zamaninda yuklenemedi, varsayilan durum kullaniliyor');
+      setShippingPartners(fallbackShippingPartners);
     } finally {
       // #region debug-point D:operations-load-finally
       reportOperationsDebug('operations load finally', { loading: false });
       // #endregion
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [load]);
+
+  const shippingSummary = useMemo(() => {
+    const activeCount = shippingPartners.filter((partner) => partner.status === 'Aktif').length;
+    return `${activeCount}/${shippingPartners.length} aktif`;
+  }, [shippingPartners]);
 
   const toggle = async (key) => {
     try {
@@ -86,6 +109,9 @@ const OperationsCenter = () => {
       }, 4000);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || 'Güncelleme başarısız');
+      if (data?.modules) {
+        setModules((prev) => ({ ...prev, ...data.modules }));
+      }
       toast.success('Operasyon modulu guncellendi');
     } catch (error) {
       toast.error(error?.message || 'Güncelleme başarısız');
@@ -101,6 +127,7 @@ const OperationsCenter = () => {
       const res = await fetchWithTimeout('/api/admin/operations/bulk-products-sync', { method: 'POST' }, 4000);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || 'Sync başlatılamadı');
+      await load();
       toast.success(`Toplu aktarım başlatıldı (dokunan ürün: ${data?.touched ?? '-'})`);
     } catch (error) {
       toast.error(error?.message || 'Sync başlatılamadı');
@@ -124,6 +151,7 @@ const OperationsCenter = () => {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
               <LocalShipping color="primary" />
               <Typography variant="h6" fontWeight={700}>Kargo Entegrasyonlari</Typography>
+              <Chip size="small" label={shippingSummary} color="success" variant="outlined" />
             </Box>
             <Grid container spacing={1.5}>
               {shippingPartners.map((partner) => (
@@ -228,7 +256,7 @@ const OperationsCenter = () => {
             </Box>
 
             <Button fullWidth variant="contained" sx={{ mt: 2 }} onClick={startBulkSync} disabled={busy || loading}>
-              {loading ? <CircularProgress size={18} sx={{ color: 'white' }} /> : 'Toplu Urun Aktarimini Baslat'}
+              {busy ? <CircularProgress size={18} sx={{ color: 'white' }} /> : 'Toplu Urun Aktarimini Baslat'}
             </Button>
           </Paper>
         </Grid>

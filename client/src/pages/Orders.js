@@ -229,6 +229,12 @@ const Orders = () => {
                             Siparisi Iptal Et
                           </Button>
                         )}
+                        <Button
+                          variant="outlined"
+                          onClick={() => navigate(`/order-tracking?order=${encodeURIComponent(order.orderNumber || '')}`)}
+                        >
+                          Takip Et
+                        </Button>
                         <Button variant="text" endIcon={<NavigateNext />} onClick={() => navigate('/products')}>
                           Yeniden Siparis Ver
                         </Button>

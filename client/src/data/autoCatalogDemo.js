@@ -14,7 +14,7 @@ export const autoFallbackProducts = [
     soldCount: 340,
     isFeatured: true,
     createdAt: new Date().toISOString(),
-    images: ['https://images.unsplash.com/photo-1613214150384-a24eb7f0b8e4?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Bosch' },
     category: { name: 'Fren Sistemleri' }
   },
@@ -33,7 +33,7 @@ export const autoFallbackProducts = [
     soldCount: 280,
     isFeatured: true,
     createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    images: ['https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Mann-Filter' },
     category: { name: 'Filtreler' }
   },
@@ -52,7 +52,7 @@ export const autoFallbackProducts = [
     soldCount: 410,
     isFeatured: true,
     createdAt: new Date(Date.now() - 86400000 * 4).toISOString(),
-    images: ['https://images.unsplash.com/photo-1607860108855-64acf2078ed9?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Castrol' },
     category: { name: 'Motor Yağları' }
   },
@@ -70,7 +70,7 @@ export const autoFallbackProducts = [
     reviewCount: 67,
     soldCount: 160,
     createdAt: new Date(Date.now() - 86400000 * 6).toISOString(),
-    images: ['https://images.unsplash.com/photo-1517520287167-4bbf64a00d66?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Philips' },
     category: { name: 'Aydınlatma' }
   },
@@ -88,7 +88,7 @@ export const autoFallbackProducts = [
     reviewCount: 45,
     soldCount: 92,
     createdAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    images: ['https://images.unsplash.com/photo-1615906655593-ad0386982a0f?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Monroe' },
     category: { name: 'Süspansiyon' }
   },
@@ -106,7 +106,7 @@ export const autoFallbackProducts = [
     reviewCount: 53,
     soldCount: 75,
     createdAt: new Date(Date.now() - 86400000 * 7).toISOString(),
-    images: ['https://images.unsplash.com/photo-1609521263047-f8f205293f24?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Varta' },
     category: { name: 'Elektrik' }
   },
@@ -124,7 +124,7 @@ export const autoFallbackProducts = [
     reviewCount: 39,
     soldCount: 68,
     createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    images: ['https://images.unsplash.com/photo-1613214149922-f1809c99b414?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Delphi' },
     category: { name: 'Sensörler' }
   },
@@ -142,7 +142,7 @@ export const autoFallbackProducts = [
     reviewCount: 28,
     soldCount: 51,
     createdAt: new Date(Date.now() - 86400000).toISOString(),
-    images: ['https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=1200&auto=format&fit=crop&q=80'],
+    images: ['/default-product.svg'],
     brand: { name: 'Hella' },
     category: { name: 'Kaporta ve Koruma' }
   }

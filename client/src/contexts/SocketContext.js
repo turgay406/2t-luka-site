@@ -4,6 +4,40 @@ import { toast } from 'react-toastify';
 
 const SocketContext = createContext();
 
+// #region debug-point B:socket-helper
+const __socketDbg = (hypothesisId, msg, data = {}) => {
+  if (typeof window !== 'undefined' && window.__reportDebugEvent) {
+    return window.__reportDebugEvent('client/src/contexts/SocketContext.js', hypothesisId, msg, data);
+  }
+  return fetch('/__debug/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 'socket-polling-400',
+      runId: 'pre-fix',
+      hypothesisId,
+      location: 'client/src/contexts/SocketContext.js',
+      msg: `[DEBUG] ${msg}`,
+      data,
+      ts: Date.now()
+    })
+  }).catch(() => { });
+};
+// #endregion
+
+const shouldEnableSockets = () => {
+  const explicitFlag = String(process.env.REACT_APP_ENABLE_SOCKET || '').trim().toLowerCase();
+  if (explicitFlag === '1' || explicitFlag === 'true') return true;
+  if (explicitFlag === '0' || explicitFlag === 'false') return false;
+
+  const hostname = window.location.hostname;
+  if (hostname === '127.0.0.1' || hostname === 'localhost') {
+    return false;
+  }
+
+  return true;
+};
+
 export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
@@ -17,22 +51,59 @@ export const SocketProvider = ({ children }) => {
     let activeSocket = null;
     let idleId = null;
     let timeoutId = null;
+    const hostname = window.location.hostname;
+    const explicitFlag = String(process.env.REACT_APP_ENABLE_SOCKET || '').trim().toLowerCase();
+    const socketsEnabled = shouldEnableSockets();
+
+    // #region debug-point B:socket-gate
+    __socketDbg('B', 'socket gate evaluated', {
+      href: window.location.href,
+      hostname,
+      explicitFlag,
+      socketsEnabled,
+      hasExistingWindowSocket: !!window.socket
+    });
+    // #endregion
+
+    if (!socketsEnabled) {
+      window.socket = null;
+      setSocket(null);
+      setConnected(false);
+      return () => {
+        window.socket = null;
+      };
+    }
 
     // Socket bağlantısını ilk boyamadan sonra kur
     const serverUrl = process.env.REACT_APP_SERVER_URL || window.location.origin;
     const connectSocket = async () => {
       try {
+        // #region debug-point B:connect-start
+        __socketDbg('B', 'connectSocket invoked', {
+          serverUrl,
+          userRole: user?.role || null,
+          hasToken: !!token
+        });
+        // #endregion
         const { io } = await import('socket.io-client');
         if (!isActive) return;
 
         const newSocket = io(serverUrl, {
-          auth: token ? { token } : undefined
+          auth: token ? { token } : undefined,
+          transports: ['websocket'],
+          reconnectionAttempts: 2,
+          timeout: 3000
         });
 
         activeSocket = newSocket;
 
         newSocket.on('connect', () => {
-          console.log('Socket connected');
+          // #region debug-point B:socket-connect
+          __socketDbg('B', 'socket connected', {
+            id: newSocket.id || null,
+            transport: newSocket.io?.engine?.transport?.name || null
+          });
+          // #endregion
           setConnected(true);
 
           if (user) {
@@ -40,8 +111,13 @@ export const SocketProvider = ({ children }) => {
           }
         });
 
-        newSocket.on('disconnect', () => {
-          console.log('Socket disconnected');
+        newSocket.on('disconnect', (reason) => {
+          // #region debug-point B:socket-disconnect
+          __socketDbg('B', 'socket disconnected', {
+            reason: reason || null,
+            transport: newSocket.io?.engine?.transport?.name || null
+          });
+          // #endregion
           setConnected(false);
         });
 
@@ -84,6 +160,18 @@ export const SocketProvider = ({ children }) => {
           setOnlineUsers(count);
         });
 
+        newSocket.on('connect_error', (error) => {
+          // #region debug-point B:socket-connect-error
+          __socketDbg('B', 'socket connect_error', {
+            message: error?.message || null,
+            description: error?.description || null,
+            context: error?.context?.status || null,
+            transport: newSocket.io?.engine?.transport?.name || null
+          });
+          // #endregion
+          setConnected(false);
+        });
+
         if (user?.role === 'admin') {
           newSocket.on('admin_notification', (notification) => {
             toast.info(notification.message);
@@ -97,7 +185,13 @@ export const SocketProvider = ({ children }) => {
         setSocket(newSocket);
         window.socket = newSocket;
       } catch (error) {
-        console.error('Socket initialization error:', error);
+        // #region debug-point B:socket-init-catch
+        __socketDbg('B', 'socket initialization threw', {
+          error: String(error),
+          stack: error?.stack || null
+        });
+        // #endregion
+        setConnected(false);
       }
     };
 
@@ -108,6 +202,11 @@ export const SocketProvider = ({ children }) => {
     }
 
     return () => {
+      // #region debug-point B:socket-cleanup
+      __socketDbg('B', 'socket effect cleanup', {
+        hadActiveSocket: !!activeSocket
+      });
+      // #endregion
       isActive = false;
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);
@@ -175,9 +274,9 @@ export const SocketProvider = ({ children }) => {
 
   // Bildirimi okundu olarak işaretle
   const markNotificationAsRead = (notificationId) => {
-    setNotifications(prev => 
-      prev.map(notif => 
-        notif.id === notificationId 
+    setNotifications(prev =>
+      prev.map(notif =>
+        notif.id === notificationId
           ? { ...notif, read: true }
           : notif
       )

@@ -17,7 +17,6 @@
   <!-- Preconnect: DNS çözümlemesini önceden yap -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preconnect" href="https://images.unsplash.com" />
   <!-- Plus Jakarta Sans (tema fontu) — sadece 400,700 yükle -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700&display=swap" rel="stylesheet" />
   <!-- Preload kritik CSS -->
@@ -63,78 +62,121 @@
       }
     }
 
-    #debug-panel {
-      position: fixed;
-      right: 12px;
-      bottom: 12px;
-      width: min(520px, calc(100vw - 24px));
-      max-height: 45vh;
-      overflow: auto;
-      background: rgba(15, 23, 42, 0.94);
-      color: #e2e8f0;
-      border-radius: 10px;
-      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
-      z-index: 10000;
-      font: 12px/1.45 Consolas, Monaco, monospace;
-      padding: 10px 12px;
-      box-sizing: border-box;
-      white-space: pre-wrap;
+    .initial-loader__title {
+      font-size: 18px;
+      color: #0f172a;
+      font-weight: 600;
     }
 
-    #debug-panel .ok {
-      color: #86efac;
+    .initial-loader__message {
+      max-width: 420px;
+      text-align: center;
+      color: #475569;
+      font-size: 14px;
+      line-height: 1.5;
+      display: none;
     }
 
-    #debug-panel .err {
-      color: #fca5a5;
+    .initial-loader__message.is-visible {
+      display: block;
+    }
+
+    .initial-loader__button {
+      display: none;
+      border: 0;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 18px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .initial-loader__button.is-visible {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
   </style>
   <script>
-    window.__debugPanelLines = [];
-    window.__DEBUG_SERVER_URL = 'http://127.0.0.1:7780/event';
-    window.__DEBUG_SESSION_ID = 'react-no-mount';
-    window.logToPage = function (message, level) {
-      try {
-        var panel = document.getElementById('debug-panel');
-        if (!panel) return;
-        var line = document.createElement('div');
-        line.textContent = '[' + new Date().toLocaleTimeString('tr-TR') + '] ' + message;
-        if (level === 'success') line.className = 'ok';
-        if (level === 'error') line.className = 'err';
-        panel.appendChild(line);
-        while (panel.childNodes.length > 40) {
-          panel.removeChild(panel.firstChild);
-        }
-        panel.scrollTop = panel.scrollHeight;
-      } catch (e) { }
-    };
-
+    if (window.location.hostname === 'localhost') {
+      var canonicalUrl = new URL(window.location.href);
+      canonicalUrl.hostname = '127.0.0.1';
+      window.location.replace(canonicalUrl.toString());
+    }
+    // #region debug-point A:report-bridge
     window.__reportDebugEvent = function (location, hypothesisId, msg, data) {
+      return fetch('/__debug/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'socket-polling-400',
+          runId: 'pre-fix',
+          hypothesisId: hypothesisId,
+          location: location,
+          msg: '[DEBUG] ' + msg,
+          data: data || {},
+          ts: Date.now()
+        })
+      }).catch(function () { });
+    };
+    // #endregion
+    window.__APP_BOOTSTRAPPED = false;
+    window.__BOOTSTRAP_RECOVERY_KEY = 'bootstrap-recovery-attempted';
+    window.__reloadBootstrapApp = function (reason) {
       try {
-        if (typeof window.fetch !== 'function' || !window.__DEBUG_SERVER_URL) {
-          return Promise.resolve();
+        var nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('__bootstrap_reload', String(Date.now()));
+        if (reason) {
+          nextUrl.searchParams.set('__bootstrap_reason', reason);
         }
-        return window.fetch(window.__DEBUG_SERVER_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          keepalive: true,
-          body: JSON.stringify({
-            sessionId: window.__DEBUG_SESSION_ID || 'bootstrap-no-mount',
-            runId: 'pre',
-            location: location,
-            hypothesisId: hypothesisId,
-            msg: msg,
-            data: data || {}
-          })
-        }).catch(function () {
-          return null;
-        });
+        window.location.replace(nextUrl.toString());
       } catch (e) {
-        return Promise.resolve();
+        window.location.reload();
       }
     };
-
+    window.__setInitialLoaderState = function (options) {
+      var loader = document.getElementById('initial-loader');
+      if (!loader) return;
+      var title = document.getElementById('initial-loader-title');
+      var message = document.getElementById('initial-loader-message');
+      var button = document.getElementById('initial-loader-button');
+      if (title && options && options.title) {
+        title.textContent = options.title;
+      }
+      if (message) {
+        if (options && options.message) {
+          message.textContent = options.message;
+          message.classList.add('is-visible');
+        } else {
+          message.textContent = '';
+          message.classList.remove('is-visible');
+        }
+      }
+      if (button) {
+        if (options && options.buttonLabel) {
+          button.textContent = options.buttonLabel;
+          button.classList.add('is-visible');
+          button.onclick = function () {
+            if (typeof options.onButtonClick === 'function') {
+              options.onButtonClick();
+            } else {
+              window.__reloadBootstrapApp('manual-retry');
+            }
+          };
+        } else {
+          button.textContent = '';
+          button.classList.remove('is-visible');
+          button.onclick = null;
+        }
+      }
+    };
     window.__hideInitialLoader = function () {
+      window.__APP_BOOTSTRAPPED = true;
+      try {
+        window.sessionStorage.removeItem(window.__BOOTSTRAP_RECOVERY_KEY);
+      } catch (e) { }
       var loader = document.getElementById('initial-loader');
       if (!loader) return;
       loader.style.opacity = '0';
@@ -142,269 +184,87 @@
         if (loader.parentNode) loader.remove();
       }, 300);
     };
+    window.__markAppBootstrapped = function () {
+      window.__APP_BOOTSTRAPPED = true;
+      window.__hideInitialLoader();
+    };
 
-  </script>
-  <script id="blank-storefront-screen-dev-probe">
-    (function () {
-      var url = 'http://127.0.0.1:7777/event';
-      var pageInstanceId = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8);
-      var send = function (hypothesisId, msg, data) {
-        if (window.logToPage) {
-          var payload = data ? ' ' + JSON.stringify(data) : '';
-          window.logToPage('[public:' + hypothesisId + '] ' + msg + payload);
-        }
-        if (window.__reportDebugEvent) {
-          window.__reportDebugEvent('client/public/index.html', hypothesisId, msg, data);
-        }
-      };
+    window.addEventListener('error', function (event) {
+      var target = event && event.target;
+      var targetSrc = target && (target.currentSrc || target.src || '');
+      var isBootstrapAssetError = /\/static\/(js|css)\//.test(String(targetSrc || ''));
+      if (!isBootstrapAssetError || window.__APP_BOOTSTRAPPED) return;
 
-      send('A', 'public html probe loaded', {
-        href: window.location.href,
-        readyState: document.readyState,
-        pageInstanceId: pageInstanceId
+      var alreadyRetried = false;
+      try {
+        alreadyRetried = window.sessionStorage.getItem(window.__BOOTSTRAP_RECOVERY_KEY) === '1';
+      } catch (e) { }
+
+      if (!alreadyRetried) {
+        try {
+          window.sessionStorage.setItem(window.__BOOTSTRAP_RECOVERY_KEY, '1');
+        } catch (e) { }
+        window.__setInitialLoaderState({
+          title: 'Uygulama tekrar deneniyor',
+          message: 'Acilis paketi yuklenemedi. Sayfa bir kez otomatik yenileniyor.'
+        });
+        window.setTimeout(function () {
+          window.__reloadBootstrapApp('asset-error');
+        }, 150);
+        return;
+      }
+
+      window.__setInitialLoaderState({
+        title: 'Sayfa yuklenemedi',
+        message: 'Acilis paketi indirilemedi. Lutfen sayfayi yeniden deneyin.',
+        buttonLabel: 'Sayfayi Yenile'
       });
+    }, true);
 
-      var heartbeatTick = 0;
-      var heartbeatStart = Date.now();
-      var heartbeatTimer = setInterval(function () {
-        heartbeatTick += 1;
-        send('A', 'probe heartbeat', {
-          pageInstanceId: pageInstanceId,
-          tick: heartbeatTick,
-          elapsedMs: Date.now() - heartbeatStart,
-          readyState: document.readyState
-        });
-        if (heartbeatTick >= 12) {
-          clearInterval(heartbeatTimer);
-        }
-      }, 500);
-
-      var snapshot = function (label) {
-        var root = document.getElementById('root');
-        var app = document.querySelector('.App');
-        var loader = document.getElementById('initial-loader');
-        var scripts = Array.prototype.slice.call(document.querySelectorAll('script[src]')).map(function (node) {
-          return {
-            src: node.getAttribute('src'),
-            async: !!node.async,
-            defer: !!node.defer
-          };
-        });
-        send('C', label, {
-          pageInstanceId: pageInstanceId,
-          readyState: document.readyState,
-          rootChildren: root && root.childElementCount || 0,
-          hasAppNode: !!app,
-          hasLoader: !!loader,
-          rootHtmlLength: root && root.innerHTML && root.innerHTML.length || 0,
-          textSample: (root && root.textContent || '').trim().slice(0, 160),
-          scripts: scripts.slice(0, 10)
-        });
-      };
-
-      var getBootstrapScript = function () {
-        return document.querySelector('script[src*="/static/js/main."]')
-          || document.querySelector('script[src*="/static/js/bundle.js"]');
-      };
-
-      var bundleProbeBound = false;
-      var bindBundleProbe = function () {
-        if (bundleProbeBound) return;
-        var bundleScript = getBootstrapScript();
-        if (!bundleScript) return;
-        bundleProbeBound = true;
-        send('A', 'bootstrap script observed', {
-          pageInstanceId: pageInstanceId,
-          src: bundleScript.getAttribute('src'),
-          defer: !!bundleScript.defer,
-          async: !!bundleScript.async
-        });
-        bundleScript.addEventListener('load', function () {
-          send('A', 'bootstrap script load event', {
-            pageInstanceId: pageInstanceId,
-            src: bundleScript.getAttribute('src')
-          });
-        });
-        bundleScript.addEventListener('error', function () {
-          send('B', 'bootstrap script error event', {
-            pageInstanceId: pageInstanceId,
-            src: bundleScript.getAttribute('src')
-          });
-        });
-        setTimeout(function () {
-          send('A', 'bootstrap script state snapshot', {
-            pageInstanceId: pageInstanceId,
-            src: bundleScript.getAttribute('src'),
-            readyState: bundleScript.readyState || null,
-            hasOnload: typeof bundleScript.onload === 'function',
-            hasOnerror: typeof bundleScript.onerror === 'function'
-          });
-        }, 2000);
-      };
-
-      bindBundleProbe();
-      var bundleProbeTimer = setInterval(function () {
-        bindBundleProbe();
-        if (bundleProbeBound) {
-          clearInterval(bundleProbeTimer);
-        }
-      }, 100);
-
-      document.addEventListener('readystatechange', function () {
-        send('A', 'document readyState changed', {
-          pageInstanceId: pageInstanceId,
-          readyState: document.readyState
-        });
+    window.setTimeout(function () {
+      if (window.__APP_BOOTSTRAPPED) return;
+      window.__setInitialLoaderState({
+        title: 'Uygulama aciliyor',
+        message: 'Ilk yukleme beklenenden uzun suruyor. Baglanti ve paketler kontrol ediliyor.'
       });
+    }, 4500);
 
-      document.addEventListener('DOMContentLoaded', function () {
-        send('A', 'DOMContentLoaded fired', {
-          pageInstanceId: pageInstanceId,
-          readyState: document.readyState
-        });
-        snapshot('snapshot after DOMContentLoaded');
+    window.setTimeout(function () {
+      if (window.__APP_BOOTSTRAPPED) return;
+      var alreadyRetried = false;
+      try {
+        alreadyRetried = window.sessionStorage.getItem(window.__BOOTSTRAP_RECOVERY_KEY) === '1';
+      } catch (e) { }
+      if (alreadyRetried) return;
+      try {
+        window.sessionStorage.setItem(window.__BOOTSTRAP_RECOVERY_KEY, '1');
+      } catch (e) { }
+      window.__setInitialLoaderState({
+        title: 'Uygulama tekrar deneniyor',
+        message: 'Acilis beklenenden uzun surdu. Sayfa bir kez otomatik yenileniyor.'
       });
+      window.__reloadBootstrapApp('watchdog');
+    }, 8000);
 
-      window.addEventListener('error', function (event) {
-        var target = event && event.target;
-        var isResourceError = target && target !== window;
-        send('B', 'window error from public probe', {
-          pageInstanceId: pageInstanceId,
-          message: event && event.message || null,
-          filename: event && event.filename || null,
-          lineno: event && event.lineno || null,
-          colno: event && event.colno || null,
-          stack: event && event.error && event.error.stack || null,
-          isResourceError: !!isResourceError,
-          targetTag: target && target.tagName || null,
-          targetSrc: target && (target.currentSrc || target.src || target.href) || null
-        });
-      }, true);
-
-      window.addEventListener('unhandledrejection', function (event) {
-        send('B', 'unhandled rejection from public probe', {
-          pageInstanceId: pageInstanceId,
-          reason: String(event && event.reason || ''),
-          stack: event && event.reason && event.reason.stack || null
-        });
+    window.setTimeout(function () {
+      if (window.__APP_BOOTSTRAPPED) return;
+      window.__setInitialLoaderState({
+        title: 'Sayfa yuklenemedi',
+        message: 'Uygulama beklenen surede acilamadi. Manuel olarak yenileyebilir veya biraz sonra tekrar deneyebilirsiniz.',
+        buttonLabel: 'Yeniden Dene'
       });
-
-      window.addEventListener('load', function (event) {
-        var target = event && event.target;
-        if (target && target !== window && target.tagName) {
-          send('A', 'resource load observed', {
-            pageInstanceId: pageInstanceId,
-            tagName: target.tagName,
-            src: target.currentSrc || target.src || target.href || null
-          });
-        }
-      }, true);
-
-      window.addEventListener('load', function () {
-        send('A', 'window load fired', {
-          pageInstanceId: pageInstanceId,
-          readyState: document.readyState
-        });
-        setTimeout(function () {
-          snapshot('public probe post-load snapshot');
-        }, 2500);
-      });
-
-      setTimeout(function () {
-        snapshot('snapshot after 1000ms');
-      }, 1000);
-
-      setTimeout(function () {
-        snapshot('snapshot after 3000ms');
-      }, 3000);
-
-      setTimeout(function () {
-        snapshot('snapshot after 6000ms');
-      }, 6000);
-
-      setTimeout(function () {
-        var bootstrapScript = getBootstrapScript();
-        var bootstrapPath = bootstrapScript ? bootstrapScript.getAttribute('src') : null;
-        var entries = (window.performance && window.performance.getEntriesByType && bootstrapPath)
-          ? window.performance.getEntriesByType('resource').filter(function (entry) {
-            return entry.name.indexOf(bootstrapPath) !== -1;
-          }).map(function (entry) {
-            return {
-              name: entry.name,
-              initiatorType: entry.initiatorType,
-              duration: Math.round(entry.duration),
-              transferSize: entry.transferSize || 0,
-              encodedBodySize: entry.encodedBodySize || 0
-            };
-          })
-          : [];
-        send('C', 'bootstrap resource performance snapshot', {
-          pageInstanceId: pageInstanceId,
-          bootstrapPath: bootstrapPath,
-          resources: entries
-        });
-      }, 4000);
-
-      setTimeout(function () {
-        if (typeof window.fetch !== 'function') {
-          send('B', 'bundle fetch probe unavailable', { pageInstanceId: pageInstanceId });
-          return;
-        }
-        var controller = typeof AbortController === 'function' ? new AbortController() : null;
-        var timeoutId = controller ? setTimeout(function () {
-          controller.abort();
-        }, 3000) : null;
-        var bootstrapScript = getBootstrapScript();
-        var bootstrapPath = bootstrapScript ? bootstrapScript.getAttribute('src') : null;
-        if (!bootstrapPath) {
-          send('B', 'bootstrap fetch probe skipped', {
-            pageInstanceId: pageInstanceId,
-            reason: 'script src not found'
-          });
-          return;
-        }
-        fetch(bootstrapPath, controller ? { signal: controller.signal, cache: 'no-store' } : { cache: 'no-store' })
-          .then(function (response) {
-            if (timeoutId) clearTimeout(timeoutId);
-            send('A', 'bootstrap fetch probe response', {
-              pageInstanceId: pageInstanceId,
-              bootstrapPath: bootstrapPath,
-              ok: response.ok,
-              status: response.status,
-              contentType: response.headers.get('content-type'),
-              contentLength: response.headers.get('content-length')
-            });
-            return response.text();
-          })
-          .then(function (text) {
-            send('A', 'bootstrap fetch probe body read', {
-              pageInstanceId: pageInstanceId,
-              bootstrapPath: bootstrapPath,
-              length: text.length,
-              startsWith: text.slice(0, 80)
-            });
-          })
-          .catch(function (error) {
-            if (timeoutId) clearTimeout(timeoutId);
-            send('B', 'bootstrap fetch probe failed', {
-              pageInstanceId: pageInstanceId,
-              bootstrapPath: bootstrapPath,
-              name: error && error.name || null,
-              message: error && error.message || String(error)
-            });
-          });
-      }, 1500);
-    })();
+    }, 12000);
   </script>
 </head>
 
 <body>
   <noscript>Bu uygulama JavaScript olmadan çalışmaz.</noscript>
-  <div id="debug-panel">Bootstrap debug panel hazir</div>
   <div id="root">
     <div class="initial-loader" id="initial-loader">
       <div class="spinner"></div>
-      <div style="font-size:18px;color:#0f172a;font-weight:600">Uygulama Yükleniyor...</div>
+      <div class="initial-loader__title" id="initial-loader-title">Uygulama Yukleniyor...</div>
+      <div class="initial-loader__message" id="initial-loader-message"></div>
+      <button type="button" class="initial-loader__button" id="initial-loader-button">Yeniden Dene</button>
     </div>
   </div>
 </body>

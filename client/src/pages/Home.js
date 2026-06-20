@@ -24,10 +24,6 @@ import {
   buildFallbackCategories
 } from '../data/autoCatalogDemo';
 
-// #region debug-point E:home-helper
-const __homeDbg = () => Promise.resolve();
-// #endregion
-
 const features = [
   { icon: <TbTruckDelivery size={32} />, title: 'Hızlı Tedarik', desc: 'Aynı gün kargo ve depodan teslim' },
   { icon: <TbShieldCheck size={32} />, title: 'Orijinal / Eşdeğer Kontrol', desc: 'OEM ve uyumluluk doğrulaması' },
@@ -55,11 +51,9 @@ const Home = () => {
   const [campaigns, setCampaigns] = useState(fallbackCampaigns);
   const [loading, setLoading] = useState(true);
   const highlightedCampaign = useMemo(() => campaigns[0] || fallbackCampaigns[0], [campaigns]);
+  const showFeaturedSkeleton = loading && products.length === 0;
 
   useEffect(() => {
-    // #region debug-point E:home-mounted
-    __homeDbg('E', 'Home mounted');
-    // #endregion
     fetchHomeData();
 
   }, []);
@@ -67,33 +61,23 @@ const Home = () => {
   const fetchHomeData = async () => {
     setLoading(true);
     try {
-      // #region debug-point E:products-fetch-start
-      __homeDbg('E', 'fetchHomeData start');
-      // #endregion
-      const [productsRes, categoriesRes, bannersRes, campaignsRes] = await Promise.all([
+      const [productsResult, categoriesResult, bannersResult, campaignsResult] = await Promise.allSettled([
         fetchWithTimeout('/api/products?limit=12', {}, 4000),
         fetchWithTimeout('/api/categories', {}, 4000),
         fetchWithTimeout('/api/banners', {}, 4000),
         fetchWithTimeout('/api/marketing/campaigns', {}, 4000)
       ]);
 
-      const productsData = await productsRes.json().catch(() => ({}));
-      const categoriesData = await categoriesRes.json().catch(() => []);
-      const bannersData = await bannersRes.json().catch(() => []);
-      const campaignsData = await campaignsRes.json().catch(() => []);
+      const productsRes = productsResult.status === 'fulfilled' ? productsResult.value : null;
+      const categoriesRes = categoriesResult.status === 'fulfilled' ? categoriesResult.value : null;
+      const bannersRes = bannersResult.status === 'fulfilled' ? bannersResult.value : null;
+      const campaignsRes = campaignsResult.status === 'fulfilled' ? campaignsResult.value : null;
 
-      // #region debug-point E:products-fetch-success
-      __homeDbg('E', 'fetchHomeData success', {
-        hasProductsArray: Array.isArray(productsData?.products),
-        productCount: Array.isArray(productsData?.products) ? productsData.products.length : null,
-        categoryCount: Array.isArray(categoriesData) ? categoriesData.length : null,
-        bannerCount: Array.isArray(bannersData) ? bannersData.length : null,
-        campaignCount: Array.isArray(campaignsData) ? campaignsData.length : null
-      });
-      // #endregion
-      if (!productsRes.ok) throw new Error(productsData?.message || 'Urunler alinamadi');
-
-      const loadedProducts = Array.isArray(productsData?.products) && productsData.products.length
+      const productsData = productsRes ? await productsRes.json().catch(() => ({})) : {};
+      const categoriesData = categoriesRes ? await categoriesRes.json().catch(() => []) : [];
+      const bannersData = bannersRes ? await bannersRes.json().catch(() => []) : [];
+      const campaignsData = campaignsRes ? await campaignsRes.json().catch(() => []) : [];
+      const loadedProducts = productsRes?.ok && Array.isArray(productsData?.products) && productsData.products.length
         ? productsData.products
         : autoFallbackProducts;
 
@@ -104,7 +88,7 @@ const Home = () => {
         return acc;
       }, {});
 
-      const loadedCategories = (Array.isArray(categoriesData) && categoriesData.length
+      const loadedCategories = (categoriesRes?.ok && Array.isArray(categoriesData) && categoriesData.length
         ? categoriesData
         : buildFallbackCategories(loadedProducts)
       ).map((item, index) => {
@@ -118,7 +102,7 @@ const Home = () => {
         };
       });
 
-      const loadedBanners = Array.isArray(bannersData) && bannersData.length
+      const loadedBanners = bannersRes?.ok && Array.isArray(bannersData) && bannersData.length
         ? bannersData.map((item, index) => ({
           ...item,
           _id: item._id || `home_banner_${index + 1}`,
@@ -127,7 +111,7 @@ const Home = () => {
         }))
         : fallbackBannerSlides;
 
-      const loadedCampaigns = Array.isArray(campaignsData) && campaignsData.length
+      const loadedCampaigns = campaignsRes?.ok && Array.isArray(campaignsData) && campaignsData.length
         ? campaignsData
         : fallbackCampaigns;
 
@@ -136,9 +120,6 @@ const Home = () => {
       setBanners(loadedBanners);
       setCampaigns(loadedCampaigns);
     } catch (err) {
-      // #region debug-point E:products-fetch-error
-      __homeDbg('E', 'fetchHomeData error', { message: err?.message || String(err) });
-      // #endregion
       setProducts(autoFallbackProducts);
       setCategories(buildFallbackCategories(autoFallbackProducts));
       setBanners(fallbackBannerSlides);
@@ -284,7 +265,7 @@ const Home = () => {
         <Container maxWidth="lg">
           {sectionTitle('Öne Çıkan Parçalar', 'Servislerin ve bireysel kullanıcıların en çok tercih ettiği ürünler')}
           <Grid container spacing={3}>
-            {loading ? (
+            {showFeaturedSkeleton ? (
               Array.from({ length: 4 }).map((_, i) => (
                 <Grid item xs={12} sm={6} md={3} key={i}>
                   <Skeleton variant="rectangular" height={400} sx={{ borderRadius: 4 }} />
@@ -345,7 +326,8 @@ const Home = () => {
             <Grid item xs={12} md={6} sx={{ display: { xs: 'none', md: 'block' }, position: 'relative', height: 400 }}>
               <Box
                 component="img"
-                src="https://images.unsplash.com/photo-1486006920555-c77dcf18193c?w=1920&h=1080&fit=crop&auto=format&q=80"
+                src="/hero-auto.svg"
+                alt="2T Luka vitrin gorseli"
                 sx={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.6 }}
               />
             </Grid>

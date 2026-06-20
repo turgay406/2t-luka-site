@@ -5,15 +5,16 @@ const User = require('../models/User');
 const auth = require('../middleware/auth');
 const router = express.Router();
 
+const jwtSecretPlaceholders = new Set([
+  '',
+  'replace_with_strong_random_secret_min_32_chars',
+  'your-super-strong-production-jwt-secret-here-at-least-32-chars'
+]);
+
 const readJwtSecretOrNull = () => {
   const secret = String(process.env.JWT_SECRET || '').trim();
-  if (secret) return secret;
-  if (process.env.NODE_ENV === 'production') return null;
-  if (!global.__warnedMissingJwtSecret) {
-    global.__warnedMissingJwtSecret = true;
-    console.warn('WARN: JWT_SECRET is not set. Using insecure development fallback secret.');
-  }
-  return 'dev-insecure-jwt-secret';
+  if (jwtSecretPlaceholders.has(secret)) return null;
+  return secret;
 };
 
 // Kullanıcı kayıt

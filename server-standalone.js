@@ -1,16 +1,48 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const dotenv = require('dotenv');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const { Server } = require('socket.io');
-require('dotenv').config();
+dotenv.config();
+dotenv.config({ path: path.join(__dirname, '.env.local'), override: true });
 
 const app = express();
 const server = http.createServer(app);
+
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '');
+  if ((req.method === 'GET' || req.method === 'HEAD') && host === `localhost:${process.env.PORT || 5000}`) {
+    return res.redirect(308, `http://127.0.0.1:${process.env.PORT || 5000}${req.originalUrl}`);
+  }
+  next();
+});
+
+// #region debug-point P0:preview-route-probe
+app.use((req, res, next) => {
+  if (!isDevelopmentEnv) {
+    return next();
+  }
+
+  const requestPath = String(req.path || '');
+  if (requestPath === '/' || requestPath === '/products' || requestPath === '/about') {
+    reportDebug('P0', 'preview route request observed', {
+      method: req.method,
+      path: requestPath,
+      originalUrl: req.originalUrl,
+      accept: req.headers.accept || '',
+      host: req.headers.host || ''
+    });
+  }
+
+  next();
+});
+// #endregion
 
 const User = require('./models/User');
 const AuditLog = require('./models/AuditLog');
@@ -23,23 +55,126 @@ const Order = require('./models/Order');
 const Review = require('./models/Review');
 
 const isDevelopmentEnv = process.env.NODE_ENV === 'development';
+const jwtSecretPlaceholders = new Set([
+  '',
+  'replace_with_strong_random_secret_min_32_chars',
+  'your-super-strong-production-jwt-secret-here-at-least-32-chars'
+]);
 const readJwtSecret = () => {
   const secret = String(process.env.JWT_SECRET || '').trim();
-  if (secret) return secret;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_SECRET is required when NODE_ENV=production');
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  if (jwtSecretPlaceholders.has(secret)) {
+    console.error('CRITICAL ERROR: JWT_SECRET is required and must be set via environment or .env.local.');
+    process.exit(1);
   }
-  if (!global.__warnedMissingJwtSecret) {
-    global.__warnedMissingJwtSecret = true;
-    console.warn('WARN: JWT_SECRET is not set. Using insecure development fallback secret.');
+
+  if (secret.length < 32) {
+    console.error(`CRITICAL ERROR: JWT_SECRET must be at least 32 characters long in ${isProduction ? 'production' : 'development'} for security.`);
+    process.exit(1);
   }
-  return 'dev-insecure-jwt-secret';
+
+  if (isProduction) {
+    const weakPatterns = [/secret/i, /admin/i, /default/i, /12345/, /replace[_-]?with/i, /change[_-]?me/i];
+    if (weakPatterns.some(pat => pat.test(secret))) {
+      console.error('CRITICAL ERROR: JWT_SECRET is too weak for production use.');
+      process.exit(1);
+    }
+  }
+
+  return secret;
 };
 const JWT_SECRET = readJwtSecret();
+
+// Production safety validations
+if (process.env.NODE_ENV === 'production') {
+  if (String(process.env.DEMO_MODE || '').trim().toLowerCase() === 'true') {
+    console.error('CRITICAL ERROR: DEMO_MODE=true is not allowed in production.');
+    process.exit(1);
+  }
+  const prohibitedDevEnvVars = [
+    'DEV_ADMIN_EMAIL',
+    'DEV_ADMIN_PASSWORD',
+    'DEV_USER_EMAIL',
+    'DEV_USER_PASSWORD'
+  ];
+  prohibitedDevEnvVars.forEach((envVar) => {
+    if (process.env[envVar]) {
+      console.error(`CRITICAL ERROR: ${envVar} environment variable must not be set in production.`);
+      process.exit(1);
+    }
+  });
+}
+
 const isDemoMode = () => isDevelopmentEnv && String(process.env.DEMO_MODE || '').trim().toLowerCase() === 'true';
 
 // #region debug-point A:debug-helper
-const reportDebug = () => { };
+const localDebugSessionId = 'socket-polling-400';
+const localDebugDir = path.join(__dirname, '.dbg');
+const localDebugLogFile = path.join(localDebugDir, `trae-debug-log-${localDebugSessionId}.ndjson`);
+const isLoopbackAddress = (value = '') => {
+  const normalized = String(value || '').trim().toLowerCase();
+  return normalized === '127.0.0.1'
+    || normalized === '::1'
+    || normalized === '::ffff:127.0.0.1';
+};
+const isLocalDebugRequest = (req) => {
+  const host = String(req.hostname || req.headers.host || '').split(':')[0].trim().toLowerCase();
+  const remoteAddress = String(req.ip || req.socket?.remoteAddress || '').trim().toLowerCase();
+  return isDevelopmentEnv && (
+    host === '127.0.0.1'
+    || host === 'localhost'
+    || isLoopbackAddress(host)
+    || isLoopbackAddress(remoteAddress)
+  );
+};
+const ensureLocalDebugStorage = () => {
+  fs.mkdirSync(localDebugDir, { recursive: true });
+  if (!fs.existsSync(localDebugLogFile)) {
+    fs.writeFileSync(localDebugLogFile, '', 'utf8');
+  }
+};
+const normalizeDebugEvent = (payload = {}) => ({
+  sessionId: String(payload.sessionId || localDebugSessionId),
+  runId: String(payload.runId || 'pre-fix'),
+  hypothesisId: String(payload.hypothesisId || 'Z'),
+  location: String(payload.location || 'server-standalone.js'),
+  msg: String(payload.msg || '[DEBUG] runtime event'),
+  data: payload && typeof payload.data === 'object' && payload.data !== null ? payload.data : {},
+  ts: Number(payload.ts) || Date.now()
+});
+const appendLocalDebugEvent = (payload = {}) => {
+  const event = normalizeDebugEvent(payload);
+  ensureLocalDebugStorage();
+  fs.appendFileSync(localDebugLogFile, `${JSON.stringify(event)}\n`, 'utf8');
+  return event;
+};
+const readLocalDebugEvents = () => {
+  ensureLocalDebugStorage();
+  return fs.readFileSync(localDebugLogFile, 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch (error) {
+        return null;
+      }
+    })
+    .filter(Boolean);
+};
+const reportDebug = (hypothesisId, msg, data = {}) => {
+  try {
+    if (!isDevelopmentEnv) return;
+    appendLocalDebugEvent({
+      runId: 'server-runtime',
+      hypothesisId,
+      location: 'server-standalone.js',
+      msg: `[DEBUG] ${msg}`,
+      data
+    });
+  } catch (error) { }
+};
 // #endregion
 
 mongoose.set('bufferCommands', false);
@@ -62,6 +197,9 @@ const readEnvValue = (key) => String(process.env[key] || '').trim();
 const inMemoryAuditLogs = [];
 
 const getDemoAuthUsers = () => {
+  if (process.env.NODE_ENV === 'production') {
+    return [];
+  }
   const users = [];
   const adminEmail = readEnvValue('DEV_ADMIN_EMAIL').toLowerCase();
   const adminPassword = readEnvValue('DEV_ADMIN_PASSWORD');
@@ -185,7 +323,13 @@ if (isDemoMode()) {
 } else {
   mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecommerce-platform', {
     useNewUrlParser: true,
-    useUnifiedTopology: true
+    useUnifiedTopology: true,
+    serverSelectionTimeoutMS: 5000,
+    connectTimeoutMS: 5000,
+    socketTimeoutMS: 10000,
+    family: 4,
+    maxPoolSize: 10,
+    minPoolSize: 0
   }).then(async () => {
     // #region debug-point A:mongoose-connected
     reportDebug('A', 'mongoose connected', { readyState: mongoose.connection.readyState, uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/ecommerce-platform' });
@@ -273,7 +417,9 @@ const extractRefId = (value) => {
     return nested == null ? '' : String(nested);
   }
   const raw = String(value).trim();
-  return mongoose.Types.ObjectId.isValid(raw) ? raw : '';
+  if (!raw) return '';
+  if (mongoose.Types.ObjectId.isValid(raw)) return raw;
+  return isDemoMode() ? raw : '';
 };
 
 const extractRefName = (value) => {
@@ -744,7 +890,46 @@ const applyProductFilters = (products, { search, category, brand, minPrice, maxP
   });
 };
 
-const ensureCatalogDbReady = () => true;
+const sortPublicProducts = (products, sort = 'newest') => {
+  const items = Array.isArray(products) ? [...products] : [];
+
+  switch (String(sort || 'newest')) {
+    case 'price-asc':
+      items.sort((a, b) => Number(a?.salePrice ?? a?.price ?? 0) - Number(b?.salePrice ?? b?.price ?? 0));
+      break;
+    case 'price-desc':
+      items.sort((a, b) => Number(b?.salePrice ?? b?.price ?? 0) - Number(a?.salePrice ?? a?.price ?? 0));
+      break;
+    case 'rating':
+      items.sort((a, b) => Number(b?.rating || 0) - Number(a?.rating || 0));
+      break;
+    case 'popular':
+      items.sort((a, b) => Number(b?.soldCount || 0) - Number(a?.soldCount || 0));
+      break;
+    case 'discount':
+      items.sort((a, b) => {
+        const aBase = Number(a?.price || 0);
+        const bBase = Number(b?.price || 0);
+        const aDiscount = a?.salePrice !== undefined && aBase > 0 ? (aBase - Number(a.salePrice || 0)) / aBase : 0;
+        const bDiscount = b?.salePrice !== undefined && bBase > 0 ? (bBase - Number(b.salePrice || 0)) / bBase : 0;
+        return bDiscount - aDiscount;
+      });
+      break;
+    default:
+      items.sort((a, b) => new Date(b?.createdAt || 0) - new Date(a?.createdAt || 0));
+      break;
+  }
+
+  return items;
+};
+
+const ensureCatalogDbReady = (res) => {
+  if (process.env.NODE_ENV === 'production' && !isDbReady()) {
+    res.status(503).json({ message: 'Veritabanı bağlantısı hazır değil.' });
+    return false;
+  }
+  return true;
+};
 
 let catalogFallbackProbeCache = {
   expiresAt: 0,
@@ -753,33 +938,79 @@ let catalogFallbackProbeCache = {
 
 const shouldUseDemoCatalogFallback = async () => {
   if (isDemoMode()) return true;
-  if (!isDbReady()) return true;
-
-  const now = Date.now();
-  if (catalogFallbackProbeCache.expiresAt > now) {
-    return catalogFallbackProbeCache.useFallback;
-  }
-
-  try {
-    await mongoose.connection.db.admin().command({ ping: 1 });
-    catalogFallbackProbeCache = {
-      expiresAt: now + 3000,
-      useFallback: false
-    };
-    return false;
-  } catch (error) {
-    catalogFallbackProbeCache = {
-      expiresAt: now + 3000,
-      useFallback: true
-    };
-    return true;
-  }
+  if (!isDbReady()) return isDevelopmentEnv;
+  catalogFallbackProbeCache = {
+    expiresAt: Date.now() + 3000,
+    useFallback: false
+  };
+  return false;
 };
+
+const isCatalogQueryTimeoutError = (error) => {
+  const message = String(error?.message || '').toLowerCase();
+  return error?.code === 'CATALOG_QUERY_TIMEOUT'
+    || message.includes('timed out')
+    || message.includes('timeout')
+    || message.includes('server selection')
+    || error?.name === 'MongooseServerSelectionError';
+};
+
+const sendCatalogQueryFailure = (res, error, fallbackMessage) => {
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  return res.status(503).json({
+    message: isDevelopment ? fallbackMessage : 'Catalog database query failed',
+    error: isDevelopment ? (error?.message || 'Catalog query failed') : undefined
+  });
+};
+
+const withCatalogQueryTimeout = async (promise, label, timeoutMs = 3000) => Promise.race([
+  promise,
+  new Promise((_, reject) => {
+    setTimeout(() => {
+      const error = new Error(`${label} timed out after ${timeoutMs}ms`);
+      error.code = 'CATALOG_QUERY_TIMEOUT';
+      reject(error);
+    }, timeoutMs);
+  })
+]);
 
 const fetchPersistedProducts = async (query = {}) => Product.find(query)
   .populate('category')
   .populate('brand')
   .sort({ createdAt: -1, _id: -1 })
+  .maxTimeMS(3000)
+  .lean();
+
+const fetchPersistedProductsForPublicList = async (query = {}) => Product.find(query)
+  .select([
+    'name',
+    'description',
+    'shortDescription',
+    'price',
+    'salePrice',
+    'sku',
+    'stockCode',
+    'oemCode',
+    'oemCodes',
+    'images',
+    'image',
+    'stock',
+    'status',
+    'isActive',
+    'isFeatured',
+    'rating',
+    'reviewCount',
+    'soldCount',
+    'viewCount',
+    'createdAt',
+    'updatedAt',
+    'category',
+    'brand'
+  ].join(' '))
+  .populate('category', 'name slug image order createdAt')
+  .populate('brand', 'name slug logo order createdAt')
+  .sort({ createdAt: -1, _id: -1 })
+  .maxTimeMS(3000)
   .lean();
 
 const findCategoryByInput = async (input) => {
@@ -1259,14 +1490,6 @@ const requireAuth = async (req, res, next) => {
     // #region debug-point B:require-auth-entry
     reportDebug('B', 'requireAuth entry', { path: req.originalUrl, hasToken: !!token, dbReady: isDbReady() });
     // #endregion
-    if (isDemoMode() && !token) {
-      const demoAdmin = getDemoAuthUsers().find((user) => user.role === 'admin' && user.isActive);
-      if (demoAdmin) {
-        reportDebug('B', 'requireAuth demo bypass without token', { path: req.originalUrl, userId: demoAdmin._id, role: demoAdmin.role });
-        req.user = demoAdmin;
-        return next();
-      }
-    }
     if (!token) {
       return res.status(401).json({ message: 'Erişim reddedildi. Token bulunamadı.' });
     }
@@ -1308,14 +1531,6 @@ const requireAdmin = async (req, res, next) => {
     // #region debug-point C:require-admin-entry
     reportDebug('C', 'requireAdmin entry', { path: req.originalUrl, hasToken: !!token, dbReady: isDbReady() });
     // #endregion
-    if (isDemoMode() && !token) {
-      const demoAdmin = getDemoAuthUsers().find((user) => user.role === 'admin' && user.isActive);
-      if (demoAdmin) {
-        reportDebug('C', 'requireAdmin demo bypass without token', { path: req.originalUrl, userId: demoAdmin._id, role: demoAdmin.role });
-        req.user = demoAdmin;
-        return next();
-      }
-    }
     if (!token) {
       return res.status(401).json({ message: 'Erişim reddedildi. Token bulunamadı.' });
     }
@@ -1412,6 +1627,43 @@ const upsertState = async (key, data) => {
   }
 };
 
+const getPaymentMethodsState = async () => getOrCreateState('paymentMethods', mockPaymentMethods);
+
+const sanitizePaymentMethodsForClient = (methods, includeSecrets = false) => (
+  Array.isArray(methods) ? methods.map((method) => {
+    const base = {
+      _id: method?._id || '',
+      id: method?.id || '',
+      name: method?.name || '',
+      code: method?.code || '',
+      isActive: Boolean(method?.isActive),
+      description: method?.description || '',
+      features: Array.isArray(method?.features) ? method.features : []
+    };
+    if (!includeSecrets) return base;
+    return {
+      ...base,
+      config: {
+        apiKey: method?.config?.apiKey || '',
+        secretKey: method?.config?.secretKey || '',
+        webhookUrl: method?.config?.webhookUrl || ''
+      }
+    };
+  }) : []
+);
+
+const getAllowedPaymentMethodCodes = async () => {
+  const methods = await getPaymentMethodsState();
+  const codes = new Set(
+    sanitizePaymentMethodsForClient(methods)
+      .filter((method) => method.isActive)
+      .map((method) => String(method.code || '').trim())
+      .filter(Boolean)
+  );
+  codes.add('manual');
+  return codes;
+};
+
 const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/$/, '');
 const allowedOriginsFromEnv = ['SITE_URL', 'CLIENT_URL']
   .map((key) => normalizeOrigin(process.env[key]))
@@ -1456,8 +1708,27 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // React build klasöründen statik dosyaları sun (JS, CSS, images, vs.)
 const buildPath = path.join(__dirname, 'client', 'build');
-const fs = require('fs');
 if (fs.existsSync(buildPath)) {
+  app.use('/static', (req, res, next) => {
+    const relativeAssetPath = String(req.path || '')
+      .replace(/^\/+/, '')
+      .split('/')
+      .filter(Boolean);
+    const assetPath = path.join(buildPath, 'static', ...relativeAssetPath);
+
+    if (!assetPath.startsWith(path.join(buildPath, 'static')) || !fs.existsSync(assetPath)) {
+      return res.status(404).json({ message: 'Static asset bulunamadi' });
+    }
+
+    const assetName = path.basename(assetPath);
+    if (/^main\.[a-f0-9]+\.js$/i.test(assetName)) {
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=0');
+    }
+
+    return res.sendFile(assetPath);
+  });
   app.use(express.static(buildPath, { index: false }));
   console.log('✅ React build sunuluyor: ' + buildPath);
 }
@@ -1466,6 +1737,13 @@ function isAssetRequest(requestPath = '') {
   const cleanPath = String(requestPath || '').split('?')[0];
   return cleanPath.startsWith('/static/') || path.extname(cleanPath) !== '';
 }
+
+const applySpaDocumentHeaders = (res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (isDevelopmentEnv) {
+    res.setHeader('Clear-Site-Data', '"cache"');
+  }
+};
 
 function getInlineReactHtml() {
   const indexPath = path.join(buildPath, 'index.html');
@@ -1920,6 +2198,211 @@ let mockBanners = [
   { _id: 'ban_4', title: 'Far ve Aydınlatma Çözümleri', subtitle: 'Gece sürüş güvenliği için premium aydınlatma ürünleri', cta: 'İncele', link: '/products?category=Aydınlatma', gradient: 'linear-gradient(135deg, #7c2d12, #f59e0b)', active: true, order: 4 }
 ];
 
+const defaultFooterSections = [
+  {
+    key: 'kurumsal',
+    title: 'Kurumsal',
+    links: [
+      { label: 'Hakkımızda', href: '/about' },
+      { label: 'Blog', href: '/blog' },
+      { label: 'Kariyer', href: '/careers' },
+      { label: 'Kampanyalar', href: '/campaigns' },
+      { label: 'Mağazalarımız', href: '/stores' }
+    ]
+  },
+  {
+    key: 'destek',
+    title: 'Müşteri Hizmetleri',
+    links: [
+      { label: 'Yardım Merkezi', href: '/help-center' },
+      { label: 'Sıkça Sorulan Sorular', href: '/faq' },
+      { label: 'Sipariş Takibi', href: '/order-tracking' },
+      { label: 'İade & Değişim', href: '/returns' },
+      { label: 'Kullanım Kılavuzları', href: '/guides' }
+    ]
+  }
+];
+
+const defaultFooterSocials = [
+  { key: 'facebook', label: 'Facebook', href: 'https://facebook.com', enabled: true },
+  { key: 'instagram', label: 'Instagram', href: 'https://instagram.com', enabled: true },
+  { key: 'twitter', label: 'Twitter', href: 'https://x.com', enabled: true },
+  { key: 'youtube', label: 'YouTube', href: 'https://youtube.com', enabled: true }
+];
+
+const defaultFooterSettings = {
+  aboutTitle: '2T LUKA',
+  aboutText: 'Modern yaşamın ihtiyaçlarına uygun, kaliteli ve şık ürünleri en uygun fiyatlarla sunuyoruz. Müşteri memnuniyeti odaklı hizmet anlayışımızla Türkiye\'nin dört bir yanına ulaşıyoruz.',
+  officeLabel: 'Merkez Ofis',
+  addressLine1: 'Atatürk Mah. Teknoloji Cad. No:1',
+  addressLine2: 'Ümraniye / İstanbul',
+  phone: '0850 000 00 00',
+  email: 'destek@2tluka.com',
+  sections: defaultFooterSections,
+  socials: defaultFooterSocials,
+  copyrightText: '© 2026 2T LUKA E-Ticaret A.Ş. Tüm hakları saklıdır.'
+};
+
+const defaultManagedPages = {
+  about: {
+    slug: 'about',
+    title: 'Hakkımızda',
+    subtitle: '2T LUKA; güvenilir tedarik, net iletişim ve servis odaklı deneyimle büyüyen modern bir e-ticaret markasıdır.',
+    introTitle: 'Marka Hikayemiz',
+    introText: 'Müşteri memnuniyetini, operasyon hızını ve sürdürülebilir kaliteyi merkeze alan bir yapı kuruyoruz. Hem bireysel kullanıcılar hem de kurumsal müşteriler için güven veren bir alışveriş deneyimi tasarlıyoruz.',
+    sections: [
+      { title: 'Misyonumuz', body: 'Doğru ürünü, doğru müşteriye, doğru zamanda ulaştırmak ve satış sonrasında da erişilebilir destek sunmak.' },
+      { title: 'Vizyonumuz', body: 'Türkiye genelinde güvenilir dijital mağaza deneyimiyle öne çıkan, içerik ve hizmet kalitesiyle tavsiye edilen bir marka olmak.' }
+    ],
+    ctaTitle: 'Bizimle büyüyün',
+    ctaText: 'İş birlikleri, tedarik veya kurumsal teklif talepleriniz için ekibimizle iletişime geçebilirsiniz.',
+    ctaLabel: 'İletişime Geç',
+    ctaHref: '/contact'
+  },
+  careers: {
+    slug: 'careers',
+    title: 'Kariyer',
+    subtitle: 'Yüksek sorumluluk alan, çözüm odaklı ve müşteri deneyimini önemseyen ekip arkadaşları arıyoruz.',
+    introTitle: 'Neden 2T LUKA?',
+    introText: 'Hızlı karar alan, gelişime açık ve birlikte üretmeyi seven bir ekibiz. Operasyon, tasarım, pazarlama ve müşteri deneyimi tarafında büyüyen bir yapıya katılabilirsiniz.',
+    sections: [
+      { title: 'Çalışma Kültürü', body: 'Açık iletişim, sahiplenme ve veriye dayalı karar alma kültürüyle ilerliyoruz.' },
+      { title: 'Gelişim Fırsatları', body: 'Rolünüze göre mentorluk, süreç geliştirme sorumluluğu ve çapraz ekip çalışma imkanı sunuyoruz.' }
+    ],
+    ctaTitle: 'Başvurunu paylaş',
+    ctaText: 'CV ve kısa ön yazını destek ekibimize ilet, uygun pozisyon oluştuğunda seninle iletişime geçelim.',
+    ctaLabel: 'Kariyer İçin Yaz',
+    ctaHref: 'mailto:ik@2tluka.com'
+  },
+  stores: {
+    slug: 'stores',
+    title: 'Mağazalarımız',
+    subtitle: 'Merkez ofisimiz ve operasyon noktalarımız üzerinden müşterilerimize hızlı hizmet veriyoruz.',
+    introTitle: 'Ziyaret ve Teslim Noktaları',
+    introText: 'Operasyon noktalarımızda önceden randevu oluşturarak kurumsal görüşme, teslimat ve destek süreçlerini planlayabilirsiniz.',
+    sections: [
+      { title: 'İstanbul Merkez', body: 'Atatürk Mah. Teknoloji Cad. No:1\nÜmraniye / İstanbul\nHafta içi 09:00 - 18:30' },
+      { title: 'Ankara Operasyon', body: 'Ostim OSB 1208. Sok. No:14\nYenimahalle / Ankara\nHafta içi 09:00 - 18:00' }
+    ],
+    ctaTitle: 'Ziyaret planla',
+    ctaText: 'Mağaza ziyareti, ürün teslimi veya kurumsal görüşme için önce bizimle iletişime geçebilirsin.',
+    ctaLabel: 'Randevu Talep Et',
+    ctaHref: '/contact'
+  },
+  'help-center': {
+    slug: 'help-center',
+    title: 'Yardım Merkezi',
+    subtitle: 'Sipariş, teslimat, ödeme ve üyelik süreçlerine dair temel yardımı tek sayfada topladık.',
+    introTitle: 'Sana nasıl yardımcı olabiliriz?',
+    introText: 'En sık ihtiyaç duyulan başlıkları bu merkezden yönetebilir, müşterilerin yönleneceği temel destek bilgisini güncel tutabilirsin.',
+    sections: [
+      { title: 'Sipariş Desteği', body: 'Sipariş takibi, ödeme onayı, teslimat planı ve fatura süreçleri için destek ekibimiz yönlendirme yapar.' },
+      { title: 'Hesap ve Üyelik', body: 'Şifre yenileme, adres güncelleme, üyelik erişimi ve bildirim tercihleri için hesap ayarlarını kullanabilirsin.' }
+    ],
+    ctaTitle: 'Canlı destek gerekirse',
+    ctaText: 'Çözüm bulamadığın durumlarda destek ekibimize e-posta gönder veya iletişim formunu kullan.',
+    ctaLabel: 'Destek Formuna Git',
+    ctaHref: '/contact'
+  },
+  returns: {
+    slug: 'returns',
+    title: 'İade & Değişim',
+    subtitle: 'Ürün iadesi, değişim ve süreç koşullarını açık ve şeffaf şekilde yönetebilmen için bu alanı kullanabilirsin.',
+    introTitle: 'İade Politikamız',
+    introText: 'Kullanılmamış, tekrar satılabilir durumda ve orijinal ambalajı bozulmamış ürünlerde iade veya değişim süreci başlatılabilir.',
+    sections: [
+      { title: 'İade Süresi', body: 'Sipariş tesliminden itibaren 14 gün içinde başvuru oluşturulabilir. Kurumsal işlemlerde farklı süreçler ayrıca belirtilebilir.' },
+      { title: 'İnceleme ve Onay', body: 'Ürün depoya ulaştıktan sonra kalite kontrol ekibi inceleme yapar ve uygun durumlarda iade veya değişim onayı verir.' }
+    ],
+    ctaTitle: 'Talep oluştur',
+    ctaText: 'İade veya değişim talebi için sipariş numaran ve kısa açıklaman ile destek ekibine yazabilirsin.',
+    ctaLabel: 'Destek Ekibine Yaz',
+    ctaHref: '/contact'
+  }
+};
+
+const normalizeManagedPage = (page = {}, fallback = {}) => {
+  const normalizedSections = (Array.isArray(page?.sections) ? page.sections : fallback.sections || [])
+    .map((section) => ({
+      title: String(section?.title || '').trim(),
+      body: String(section?.body || '').trim()
+    }))
+    .filter((section) => section.title || section.body)
+    .slice(0, 8);
+
+  return {
+    slug: String(page?.slug || fallback.slug || '').trim(),
+    title: String(page?.title || fallback.title || '').trim(),
+    subtitle: String(page?.subtitle || fallback.subtitle || '').trim(),
+    introTitle: String(page?.introTitle || fallback.introTitle || '').trim(),
+    introText: String(page?.introText || fallback.introText || '').trim(),
+    sections: normalizedSections.length ? normalizedSections : cloneStateData(fallback.sections || []),
+    ctaTitle: String(page?.ctaTitle || fallback.ctaTitle || '').trim(),
+    ctaText: String(page?.ctaText || fallback.ctaText || '').trim(),
+    ctaLabel: String(page?.ctaLabel || fallback.ctaLabel || '').trim(),
+    ctaHref: String(page?.ctaHref || fallback.ctaHref || '').trim()
+  };
+};
+
+const normalizeManagedPagesState = (input = {}, fallback = defaultManagedPages) => {
+  const result = {};
+  Object.keys(fallback).forEach((slug) => {
+    result[slug] = normalizeManagedPage(input?.[slug], fallback[slug]);
+  });
+  return result;
+};
+
+const normalizeFooterLinks = (links, fallback = []) => {
+  const source = Array.isArray(links) ? links : fallback;
+  return source
+    .map((item) => ({
+      label: String(item?.label || '').trim(),
+      href: String(item?.href || '').trim()
+    }))
+    .filter((item) => item.label && item.href)
+    .slice(0, 12);
+};
+
+const normalizeFooterSections = (sections, fallback = defaultFooterSections) => {
+  const source = Array.isArray(sections) ? sections : fallback;
+  const normalized = source
+    .map((section, index) => ({
+      key: String(section?.key || fallback[index]?.key || `section_${index + 1}`).trim(),
+      title: String(section?.title || fallback[index]?.title || `Kolon ${index + 1}`).trim(),
+      links: normalizeFooterLinks(section?.links, fallback[index]?.links || [])
+    }))
+    .filter((section) => section.title && section.links.length);
+
+  return normalized.length ? normalized.slice(0, 4) : cloneStateData(defaultFooterSections);
+};
+
+const normalizeFooterSocials = (socials, fallback = defaultFooterSocials) => {
+  const source = Array.isArray(socials) ? socials : fallback;
+  const normalized = source
+    .map((item, index) => ({
+      key: String(item?.key || fallback[index]?.key || `social_${index + 1}`).trim(),
+      label: String(item?.label || fallback[index]?.label || '').trim(),
+      href: String(item?.href || fallback[index]?.href || '').trim(),
+      enabled: typeof item?.enabled === 'boolean' ? item.enabled : Boolean(fallback[index]?.enabled)
+    }))
+    .filter((item) => item.label && item.href);
+
+  return normalized.length ? normalized.slice(0, 6) : cloneStateData(defaultFooterSocials);
+};
+
+const normalizeFooterSettings = (input = {}, fallback = defaultFooterSettings) => ({
+  aboutTitle: String(input?.aboutTitle || fallback.aboutTitle || '').trim() || defaultFooterSettings.aboutTitle,
+  aboutText: String(input?.aboutText || fallback.aboutText || '').trim() || defaultFooterSettings.aboutText,
+  officeLabel: String(input?.officeLabel || fallback.officeLabel || '').trim() || defaultFooterSettings.officeLabel,
+  addressLine1: String(input?.addressLine1 || fallback.addressLine1 || '').trim() || defaultFooterSettings.addressLine1,
+  addressLine2: String(input?.addressLine2 || fallback.addressLine2 || '').trim() || defaultFooterSettings.addressLine2,
+  phone: String(input?.phone || fallback.phone || '').trim() || defaultFooterSettings.phone,
+  email: String(input?.email || fallback.email || '').trim() || defaultFooterSettings.email,
+  sections: normalizeFooterSections(input?.sections, fallback.sections || defaultFooterSections),
+  socials: normalizeFooterSocials(input?.socials, fallback.socials || defaultFooterSocials),
+  copyrightText: String(input?.copyrightText || fallback.copyrightText || '').trim() || defaultFooterSettings.copyrightText
+});
+
 let mockAdminSettings = {
   siteName: 'Luka Oto Yedek Parça',
   supportEmail: 'destek@lukaoto.com',
@@ -1932,8 +2415,11 @@ let mockAdminSettings = {
   guestCheckout: true,
   freeShippingThreshold: 2500,
   taxRate: 18,
-  returnDays: 30
+  returnDays: 30,
+  footer: normalizeFooterSettings()
 };
+
+let mockManagedPages = normalizeManagedPagesState();
 
 let mockSupportSettings = {
   liveSupport: true,
@@ -1988,6 +2474,39 @@ let mockSeoSocialState = {
   },
   updatedAt: new Date()
 };
+
+let mockPaymentMethods = [
+  {
+    _id: 'payment_credit_card',
+    id: 'iyzico',
+    name: 'Kredi Karti',
+    code: 'credit_card',
+    isActive: false,
+    description: "Turkiye'nin lider odeme altyapisi",
+    features: ['Kredi/Banka Karti', 'Taksit', '3D Secure'],
+    config: { apiKey: '', secretKey: '', webhookUrl: '' }
+  },
+  {
+    _id: 'payment_bank_transfer',
+    id: 'paytr',
+    name: 'Havale/EFT',
+    code: 'bank_transfer',
+    isActive: true,
+    description: 'Banka havalesi ve manuel odeme onayi',
+    features: ['Havale/EFT', 'Manuel Onay'],
+    config: { apiKey: '', secretKey: '', webhookUrl: '' }
+  },
+  {
+    _id: 'payment_cash_on_delivery',
+    id: 'manual',
+    name: 'Kapida Odeme',
+    code: 'cash_on_delivery',
+    isActive: true,
+    description: 'Teslimatta odeme secenegi',
+    features: ['Kapida Odeme', 'Siparis Sonrasi Tahsilat'],
+    config: { apiKey: '', secretKey: '', webhookUrl: '' }
+  }
+];
 
 let mockIntegrationState = {
   marketplaces: [
@@ -2260,7 +2779,14 @@ const extractXmlTag = (block, tag) => {
 app.get('/', (req, res) => {
   const indexPath = path.join(buildPath, 'index.html');
   if (fs.existsSync(indexPath)) {
-    res.setHeader('Cache-Control', 'no-store');
+    // #region debug-point P1:root-sendfile
+    reportDebug('P1', 'root route serving spa index', {
+      indexPath,
+      host: req.headers.host || '',
+      accept: req.headers.accept || ''
+    });
+    // #endregion
+    applySpaDocumentHeaders(res);
     return res.sendFile(indexPath);
   }
   // Eğer build yoksa, test JSON döndür
@@ -2287,6 +2813,69 @@ app.get('/', (req, res) => {
 });
 
 // Health check
+app.get('/__debug/health', (req, res) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).json({ message: 'Debug endpoint sadece localhost icin acik' });
+  }
+
+  const events = readLocalDebugEvents();
+  res.json({
+    status: 'OK',
+    sessionId: localDebugSessionId,
+    logFile: localDebugLogFile,
+    logCount: events.length
+  });
+});
+
+app.post('/__debug/event', (req, res) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).json({ message: 'Debug endpoint sadece localhost icin acik' });
+  }
+
+  const event = appendLocalDebugEvent(req.body || {});
+  res.status(201).json({
+    ok: true,
+    sessionId: event.sessionId,
+    hypothesisId: event.hypothesisId,
+    ts: event.ts
+  });
+});
+
+app.get('/__debug/logs', (req, res) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).json({ message: 'Debug endpoint sadece localhost icin acik' });
+  }
+
+  const last = Math.max(1, Math.min(200, parseInt(req.query.last, 10) || 50));
+  const hypothesisId = String(req.query.hypothesisId || '').trim();
+  const runId = String(req.query.runId || '').trim();
+  let events = readLocalDebugEvents();
+
+  if (hypothesisId) {
+    events = events.filter((event) => event.hypothesisId === hypothesisId);
+  }
+  if (runId) {
+    events = events.filter((event) => event.runId === runId);
+  }
+
+  const slicedEvents = events.slice(-last);
+  res.json({
+    sessionId: localDebugSessionId,
+    count: slicedEvents.length,
+    events: slicedEvents
+  });
+});
+
+app.delete('/__debug/logs', (req, res) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).json({ message: 'Debug endpoint sadece localhost icin acik' });
+  }
+
+  ensureLocalDebugStorage();
+  fs.writeFileSync(localDebugLogFile, '', 'utf8');
+  res.json({ ok: true, sessionId: localDebugSessionId });
+});
+
 app.get('/health', (req, res) => {
   res.json({
     status: 'OK',
@@ -2303,19 +2892,52 @@ app.get('/health', (req, res) => {
 
 // Products API
 app.get('/api/products', async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
+    // #region debug-point P1:products-entry
+    reportDebug('P1', 'products endpoint entry', {
+      path: req.originalUrl,
+      dbReady: isDbReady(),
+      demoMode: isDemoMode(),
+      query: req.query || {}
+    });
+    // #endregion
     if (!ensureCatalogDbReady(res)) return;
-    const { search, category, brand, minPrice, maxPrice, page = 1, limit = 10 } = req.query;
+    const { search, category, brand, minPrice, maxPrice, sort = 'newest', page = 1, limit = 10 } = req.query;
     const useDemoFallback = await shouldUseDemoCatalogFallback();
+    // #region debug-point P2:products-fallback
+    reportDebug('P2', 'products fallback resolved', {
+      useDemoFallback,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
     const sourceProducts = useDemoFallback
       ? mockProducts.map(mapProductForPublic).filter((item) => item.isActive !== false)
-      : (await fetchPersistedProducts({ isActive: true })).map(mapProductForPublic);
+      : (await withCatalogQueryTimeout(
+        fetchPersistedProductsForPublicList({ isActive: true }),
+        'products query'
+      )).map(mapProductForPublic);
+    // #region debug-point P3:products-source
+    reportDebug('P3', 'products source resolved', {
+      useDemoFallback,
+      sourceCount: Array.isArray(sourceProducts) ? sourceProducts.length : null,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
 
-    const filteredProducts = applyProductFilters(sourceProducts, { search, category, brand, minPrice, maxPrice });
+    const filteredProducts = sortPublicProducts(
+      applyProductFilters(sourceProducts, { search, category, brand, minPrice, maxPrice }),
+      sort
+    );
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
-    const pageSize = Math.max(1, parseInt(limit, 10) || 10);
+    const pageSize = Math.min(60, Math.max(1, parseInt(limit, 10) || 10));
     const startIndex = (currentPage - 1) * pageSize;
     const paginatedProducts = filteredProducts.slice(startIndex, startIndex + pageSize);
+    const prices = sourceProducts
+      .map((product) => Number(product?.salePrice ?? product?.price))
+      .filter((value) => Number.isFinite(value));
+    const categoryFilters = [...new Set(sourceProducts.map((product) => product.category?.name).filter(Boolean))];
+    const brandFilters = [...new Set(sourceProducts.map((product) => product.brand?.name).filter(Boolean))];
     res.json({
       products: paginatedProducts,
       total: filteredProducts.length,
@@ -2326,11 +2948,44 @@ app.get('/api/products', async (req, res) => {
         pages: Math.ceil(filteredProducts.length / pageSize)
       },
       filters: {
-        categories: [...new Set(sourceProducts.map((p) => p.category?.name).filter(Boolean))],
-        brands: [...new Set(sourceProducts.map((p) => p.brand?.name).filter(Boolean))]
+        categories: categoryFilters,
+        brands: brandFilters
+      },
+      meta: {
+        availableRange: prices.length ? [Math.min(...prices), Math.max(...prices)] : [0, 10000],
+        sort: String(sort || 'newest'),
+        categories: categoryFilters,
+        brands: brandFilters
       }
     });
+    // #region debug-point E:products-endpoint-success
+    reportDebug('E', 'public products endpoint success', {
+      durationMs: Date.now() - requestStartedAt,
+      total: filteredProducts.length,
+      page: currentPage,
+      limit: pageSize,
+      search: search || null,
+      category: category || null,
+      brand: brand || null
+    }, { location: 'server-standalone.js:/api/products' });
+    // #endregion
   } catch (error) {
+    // #region debug-point P4:products-error
+    reportDebug('P4', 'products endpoint error detail', {
+      message: error?.message || String(error),
+      stackTop: String(error?.stack || '').split('\n').slice(0, 2).join(' | '),
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
+    // #region debug-point E:products-endpoint-error
+    reportDebug('E', 'public products endpoint error', {
+      durationMs: Date.now() - requestStartedAt,
+      message: error?.message || String(error)
+    }, { location: 'server-standalone.js:/api/products' });
+    // #endregion
+    if (isCatalogQueryTimeoutError(error)) {
+      return sendCatalogQueryFailure(res, error, 'Urun katalog sorgusu zaman asimina ugradi');
+    }
     res.status(500).json({ message: 'Ürünler alınamadı', error: error.message });
   }
 });
@@ -2385,26 +3040,94 @@ app.get('/api/products/on-sale', async (req, res) => {
   }
 });
 app.get('/api/products/categories/all', async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
+    // #region debug-point C1:categories-entry
+    reportDebug('C1', 'categories endpoint entry', {
+      path: req.originalUrl,
+      dbReady: isDbReady(),
+      demoMode: isDemoMode()
+    });
+    // #endregion
     if (!ensureCatalogDbReady(res)) return;
     const useDemoFallback = await shouldUseDemoCatalogFallback();
+    // #region debug-point C2:categories-fallback
+    reportDebug('C2', 'categories fallback resolved', {
+      useDemoFallback,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
     const categories = useDemoFallback
       ? buildDemoCategories()
-      : (await Category.find({ isActive: true }).sort({ order: 1, name: 1 }).lean()).map(mapCategoryResponse);
+      : (await withCatalogQueryTimeout(
+        Category.find({ isActive: true }).sort({ order: 1, name: 1 }).maxTimeMS(3000).lean(),
+        'categories query'
+      )).map(mapCategoryResponse);
+    // #region debug-point C3:categories-query
+    reportDebug('C3', 'categories resolved', {
+      useDemoFallback,
+      count: Array.isArray(categories) ? categories.length : null,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
     res.json(categories);
   } catch (error) {
+    // #region debug-point C4:categories-error
+    reportDebug('C4', 'categories endpoint error', {
+      message: error?.message || String(error),
+      stackTop: String(error?.stack || '').split('\n').slice(0, 2).join(' | '),
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
+    if (isCatalogQueryTimeoutError(error)) {
+      return sendCatalogQueryFailure(res, error, 'Kategori katalog sorgusu zaman asimina ugradi');
+    }
     res.status(500).json({ message: 'Kategori listesi alınamadı', error: error.message });
   }
 });
 app.get('/api/products/brands/all', async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
+    // #region debug-point B1:brands-entry
+    reportDebug('B1', 'brands endpoint entry', {
+      path: req.originalUrl,
+      dbReady: isDbReady(),
+      demoMode: isDemoMode()
+    });
+    // #endregion
     if (!ensureCatalogDbReady(res)) return;
     const useDemoFallback = await shouldUseDemoCatalogFallback();
+    // #region debug-point B2:brands-fallback
+    reportDebug('B2', 'brands fallback resolved', {
+      useDemoFallback,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
     const brands = useDemoFallback
       ? buildDemoBrands()
-      : (await Brand.find({ isActive: true }).sort({ order: 1, name: 1 }).lean()).map(mapBrandResponse);
+      : (await withCatalogQueryTimeout(
+        Brand.find({ isActive: true }).sort({ order: 1, name: 1 }).maxTimeMS(3000).lean(),
+        'brands query'
+      )).map(mapBrandResponse);
+    // #region debug-point B3:brands-query
+    reportDebug('B3', 'brands resolved', {
+      useDemoFallback,
+      count: Array.isArray(brands) ? brands.length : null,
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
     res.json(brands);
   } catch (error) {
+    // #region debug-point B4:brands-error
+    reportDebug('B4', 'brands endpoint error', {
+      message: error?.message || String(error),
+      stackTop: String(error?.stack || '').split('\n').slice(0, 2).join(' | '),
+      elapsedMs: Date.now() - requestStartedAt
+    });
+    // #endregion
+    if (isCatalogQueryTimeoutError(error)) {
+      return sendCatalogQueryFailure(res, error, 'Marka katalog sorgusu zaman asimina ugradi');
+    }
     res.status(500).json({ message: 'Marka listesi alınamadı', error: error.message });
   }
 });
@@ -2614,6 +3337,7 @@ app.post('/api/reviews/product/:id', requireAuth, (req, res) => {
 
 // Marketing routes
 app.get('/api/marketing/campaigns', (req, res) => {
+  const requestStartedAt = Date.now();
   const today = new Date();
   const campaigns = mockCampaigns.filter((c) => c.active).filter((c) => {
     if (!c.validUntil) return true;
@@ -2622,6 +3346,72 @@ app.get('/api/marketing/campaigns', (req, res) => {
     return d >= new Date(today.toISOString().slice(0, 10));
   });
   res.json(campaigns);
+  // #region debug-point E:campaigns-endpoint-success
+  reportDebug('E', 'public campaigns endpoint success', {
+    durationMs: Date.now() - requestStartedAt,
+    total: campaigns.length
+  }, { location: 'server-standalone.js:/api/marketing/campaigns' });
+  // #endregion
+});
+
+app.get('/api/settings', async (req, res) => {
+  const requestStartedAt = Date.now();
+  try {
+    const settings = await getOrCreateState('adminSettings', mockAdminSettings);
+    res.json({
+      settings: {
+        siteName: settings.siteName,
+        supportEmail: settings.supportEmail,
+        phone: settings.phone,
+        address: settings.address,
+        currency: settings.currency,
+        language: settings.language,
+        footer: normalizeFooterSettings(settings.footer, defaultFooterSettings)
+      }
+    });
+    // #region debug-point E:settings-endpoint-success
+    reportDebug('E', 'public settings endpoint success', {
+      durationMs: Date.now() - requestStartedAt
+    }, { location: 'server-standalone.js:/api/settings' });
+    // #endregion
+  } catch (error) {
+    // #region debug-point E:settings-endpoint-error
+    reportDebug('E', 'public settings endpoint error', {
+      durationMs: Date.now() - requestStartedAt,
+      message: error?.message || String(error)
+    }, { location: 'server-standalone.js:/api/settings' });
+    // #endregion
+    res.status(500).json({ message: 'Site ayarlari alinamadi', error: error.message });
+  }
+});
+
+app.get('/api/pages/:slug', async (req, res) => {
+  const requestStartedAt = Date.now();
+  try {
+    const pages = await getOrCreateState('managedPages', mockManagedPages);
+    const slug = String(req.params.slug || '').trim();
+    const page = pages[slug];
+    if (!page) {
+      return res.status(404).json({ message: 'Sayfa bulunamadi' });
+    }
+    const normalizedPage = normalizeManagedPage(page, defaultManagedPages[slug] || {});
+    // #region debug-point E:pages-endpoint-success
+    reportDebug('E', 'public page endpoint success', {
+      durationMs: Date.now() - requestStartedAt,
+      slug
+    }, { location: 'server-standalone.js:/api/pages/:slug' });
+    // #endregion
+    return res.json({ page: normalizedPage });
+  } catch (error) {
+    // #region debug-point E:pages-endpoint-error
+    reportDebug('E', 'public page endpoint error', {
+      durationMs: Date.now() - requestStartedAt,
+      slug: String(req.params.slug || '').trim(),
+      message: error?.message || String(error)
+    }, { location: 'server-standalone.js:/api/pages/:slug' });
+    // #endregion
+    return res.status(500).json({ message: 'Sayfa icerigi alinamadi', error: error.message });
+  }
 });
 app.post('/api/marketing/coupons/validate', (req, res) => {
   const code = String(req.body?.code || '').trim().toUpperCase();
@@ -2684,11 +3474,20 @@ app.post('/api/marketing/exit-offer', (req, res) => {
 
 // Banners
 app.get('/api/banners', (req, res) => {
-  res.json(getSortedDemoBanners({ activeOnly: true }));
+  const requestStartedAt = Date.now();
+  const banners = getSortedDemoBanners({ activeOnly: true });
+  res.json(banners);
+  // #region debug-point E:banners-endpoint-success
+  reportDebug('E', 'public banners endpoint success', {
+    durationMs: Date.now() - requestStartedAt,
+    total: banners.length
+  }, { location: 'server-standalone.js:/api/banners' });
+  // #endregion
 });
 
 // Categories
 app.get('/api/categories', async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
     if (!ensureCatalogDbReady(res)) return;
     const useDemoFallback = await shouldUseDemoCatalogFallback();
@@ -2696,13 +3495,26 @@ app.get('/api/categories', async (req, res) => {
       ? buildDemoCategories()
       : (await Category.find({ isActive: true }).sort({ order: 1, name: 1 }).lean()).map(mapCategoryResponse);
     res.json(categories);
+    // #region debug-point E:categories-endpoint-success
+    reportDebug('E', 'public categories endpoint success', {
+      durationMs: Date.now() - requestStartedAt,
+      total: Array.isArray(categories) ? categories.length : null
+    }, { location: 'server-standalone.js:/api/categories' });
+    // #endregion
   } catch (error) {
+    // #region debug-point E:categories-endpoint-error
+    reportDebug('E', 'public categories endpoint error', {
+      durationMs: Date.now() - requestStartedAt,
+      message: error?.message || String(error)
+    }, { location: 'server-standalone.js:/api/categories' });
+    // #endregion
     res.status(500).json({ message: 'Kategoriler alınamadı', error: error.message });
   }
 });
 
 // Brands
 app.get('/api/brands', async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
     if (!ensureCatalogDbReady(res)) return;
     const useDemoFallback = await shouldUseDemoCatalogFallback();
@@ -2710,13 +3522,28 @@ app.get('/api/brands', async (req, res) => {
       ? buildDemoBrands()
       : (await Brand.find({ isActive: true }).sort({ order: 1, name: 1 }).lean()).map(mapBrandResponse);
     res.json(brands);
+    // #region debug-point E:brands-endpoint-success
+    reportDebug('E', 'public brands endpoint success', {
+      durationMs: Date.now() - requestStartedAt,
+      total: Array.isArray(brands) ? brands.length : null
+    }, { location: 'server-standalone.js:/api/brands' });
+    // #endregion
   } catch (error) {
+    // #region debug-point E:brands-endpoint-error
+    reportDebug('E', 'public brands endpoint error', {
+      durationMs: Date.now() - requestStartedAt,
+      message: error?.message || String(error)
+    }, { location: 'server-standalone.js:/api/brands' });
+    // #endregion
     res.status(500).json({ message: 'Markalar alınamadı', error: error.message });
   }
 });
 
 // Auth routes
 app.get('/dev-login/admin', (req, res) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).send('Gelistirme modu veya localhost disindan erisim engellendi.');
+  }
   if (!isDemoMode()) {
     return res.status(404).send('Demo modu kapali.');
   }
@@ -2909,16 +3736,94 @@ app.get('/api/users/profile', requireAuth, (req, res) => {
   res.json(req.user);
 });
 
-app.put('/api/users/profile', (req, res) => {
-  res.json({ message: 'Profil güncellendi', user: req.body });
+app.put('/api/users/profile', requireAuth, async (req, res) => {
+  try {
+    const currentUser = req.user?.toObject ? req.user.toObject() : { ...(req.user || {}) };
+    const nextAddresses = Array.isArray(req.body?.addresses)
+      ? req.body.addresses.map((item) => normalizeAddressBlock(item))
+      : currentUser.addresses;
+
+    const mergedUser = {
+      ...currentUser,
+      ...req.body,
+      addresses: nextAddresses
+    };
+
+    if (isDemoMode()) {
+      return res.json({ message: 'Profil güncellendi', user: mergedUser });
+    }
+
+    if (!isDbReady()) {
+      return res.status(503).json({ message: 'Veritabanı bağlantısı hazır değil.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(401).json({ message: 'Geçersiz token.' });
+
+    if (req.body?.firstName !== undefined) user.firstName = asTrimmedString(req.body.firstName) || user.firstName;
+    if (req.body?.lastName !== undefined) user.lastName = asTrimmedString(req.body.lastName) || user.lastName;
+    if (req.body?.phone !== undefined) user.phone = asTrimmedString(req.body.phone);
+    if (Array.isArray(req.body?.addresses)) {
+      user.addresses = req.body.addresses.map((item) => normalizeAddressBlock(item));
+    }
+
+    await user.save();
+    res.json({ message: 'Profil güncellendi', user: user.toObject() });
+  } catch (error) {
+    res.status(500).json({ message: 'Profil güncellenemedi', error: error.message });
+  }
 });
 
-app.put('/api/users/change-password', (req, res) => {
+app.put('/api/users/change-password', requireAuth, (req, res) => {
   res.json({ message: 'Şifre başarıyla değiştirildi' });
 });
 
-app.post('/api/users/addresses', (req, res) => {
-  res.json({ message: 'Adres eklendi', address: req.body });
+app.post('/api/users/addresses', requireAuth, async (req, res) => {
+  try {
+    const nextAddress = normalizeAddressBlock(req.body);
+    const missingFields = getMissingAddressFields(nextAddress);
+    if (missingFields.length) {
+      return res.status(400).json({ message: `Adres alanlari zorunlu: ${missingFields.join(', ')}` });
+    }
+
+    if (isDemoMode()) {
+      const currentAddresses = Array.isArray(req.user?.addresses) ? req.user.addresses : [];
+      const address = {
+        ...nextAddress,
+        _id: `address_${Date.now()}`,
+        isDefault: Boolean(req.body?.isDefault) || currentAddresses.length === 0
+      };
+      const addresses = currentAddresses.map((item) => ({ ...item, isDefault: address.isDefault ? false : item.isDefault }));
+      if (address.isDefault) {
+        addresses.forEach((item) => { item.isDefault = false; });
+      }
+      addresses.push(address);
+      return res.json({ message: 'Adres eklendi', address, addresses });
+    }
+
+    if (!isDbReady()) {
+      return res.status(503).json({ message: 'Veritabanı bağlantısı hazır değil.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(401).json({ message: 'Geçersiz token.' });
+
+    const shouldBeDefault = Boolean(req.body?.isDefault) || !Array.isArray(user.addresses) || user.addresses.length === 0;
+    if (shouldBeDefault) {
+      user.addresses.forEach((item) => { item.isDefault = false; });
+    }
+
+    user.addresses.push({
+      ...nextAddress,
+      isDefault: shouldBeDefault
+    });
+    await user.save();
+
+    const address = user.addresses[user.addresses.length - 1];
+    res.json({ message: 'Adres eklendi', address, addresses: user.addresses });
+  } catch (error) {
+    res.status(500).json({ message: 'Adres eklenemedi', error: error.message });
+  }
 });
 
 app.get('/api/users/favorites', requireAuth, async (req, res) => {
@@ -2988,6 +3893,7 @@ const pickPrimaryImageUrl = (product) => {
 
 const normalizeAddressBlock = (input) => {
   const raw = input && typeof input === 'object' ? input : {};
+  const title = asTrimmedString(raw.title);
   const fullName = asTrimmedString(raw.fullName) || `${asTrimmedString(raw.firstName)} ${asTrimmedString(raw.lastName)}`.trim();
   const phone = asTrimmedString(raw.phone);
   const city = asTrimmedString(raw.city);
@@ -2996,21 +3902,40 @@ const normalizeAddressBlock = (input) => {
   const postalCode = asTrimmedString(raw.postalCode);
   const taxOffice = asTrimmedString(raw.taxOffice);
   const taxNumber = asTrimmedString(raw.taxNumber);
+  const company = asTrimmedString(raw.company);
+  const country = asTrimmedString(raw.country) || 'TR';
   const [firstName, ...rest] = fullName.split(' ').filter(Boolean);
   const lastName = rest.join(' ');
   return {
+    title,
     fullName,
     firstName: firstName || asTrimmedString(raw.firstName),
     lastName: lastName || asTrimmedString(raw.lastName),
+    company,
     phone,
     city,
     district,
     addressLine,
     address: addressLine,
     postalCode,
+    country,
     taxOffice,
-    taxNumber
+    taxNumber,
+    isDefault: Boolean(raw.isDefault)
   };
+};
+
+const getMissingAddressFields = (address) => {
+  const fields = [
+    ['firstName', 'ad'],
+    ['lastName', 'soyad'],
+    ['phone', 'telefon'],
+    ['city', 'il'],
+    ['district', 'ilce'],
+    ['address', 'adres'],
+    ['postalCode', 'postaKodu']
+  ];
+  return fields.filter(([key]) => !asTrimmedString(address?.[key])).map(([, label]) => label);
 };
 
 const mapOrderForResponse = (order) => {
@@ -3145,6 +4070,17 @@ app.post('/api/orders', requireAuth, async (req, res) => {
       const { items, shippingAddress, billingAddress, paymentMethod } = req.body;
       const parsedItems = Array.isArray(items) ? items : [];
       if (!parsedItems.length) return res.status(400).json({ message: 'items zorunlu' });
+      const normalizedShippingAddress = normalizeAddressBlock(shippingAddress);
+      const normalizedBillingAddress = normalizeAddressBlock(billingAddress);
+      const shippingMissing = getMissingAddressFields(normalizedShippingAddress);
+      const billingMissing = getMissingAddressFields(normalizedBillingAddress);
+      const normalizedPaymentMethod = asTrimmedString(paymentMethod) || 'manual';
+      if (shippingMissing.length) return res.status(400).json({ message: `Teslimat adresi eksik: ${shippingMissing.join(', ')}` });
+      if (billingMissing.length) return res.status(400).json({ message: `Fatura adresi eksik: ${billingMissing.join(', ')}` });
+      const allowedPaymentMethods = await getAllowedPaymentMethodCodes();
+      if (!allowedPaymentMethods.has(normalizedPaymentMethod)) {
+        return res.status(400).json({ message: 'Secilen odeme yontemi henuz aktif degil' });
+      }
 
       const userId = toPlainId(req.user?._id);
       const freeShippingThreshold = coerceNumber(mockAdminSettings?.freeShippingThreshold, 2500);
@@ -3223,9 +4159,9 @@ app.post('/api/orders', requireAuth, async (req, res) => {
         taxTotal,
         grandTotal,
         total: grandTotal,
-        shippingAddress,
-        billingAddress,
-        paymentMethod,
+        shippingAddress: normalizedShippingAddress,
+        billingAddress: normalizedBillingAddress,
+        paymentMethod: normalizedPaymentMethod,
         orderStatus: 'pending',
         status: 'pending',
         paymentStatus: 'pending',
@@ -3255,6 +4191,14 @@ app.post('/api/orders', requireAuth, async (req, res) => {
     const billingAddress = normalizeAddressBlock(req.body?.billingAddress);
     const paymentMethod = asTrimmedString(req.body?.paymentMethod) || 'manual';
     const customerNote = asTrimmedString(req.body?.customerNote);
+    const shippingMissing = getMissingAddressFields(shippingAddress);
+    const billingMissing = getMissingAddressFields(billingAddress);
+    if (shippingMissing.length) return res.status(400).json({ message: `Teslimat adresi eksik: ${shippingMissing.join(', ')}` });
+    if (billingMissing.length) return res.status(400).json({ message: `Fatura adresi eksik: ${billingMissing.join(', ')}` });
+    const allowedPaymentMethods = await getAllowedPaymentMethodCodes();
+    if (!allowedPaymentMethods.has(paymentMethod)) {
+      return res.status(400).json({ message: 'Secilen odeme yontemi henuz aktif degil' });
+    }
 
     const orderId = new mongoose.Types.ObjectId();
     const userId = req.user._id;
@@ -5416,6 +6360,12 @@ app.put('/api/admin/settings', async (req, res) => {
         if (!Number.isNaN(n)) next[key] = n;
       }
     }
+    if (patch.footer && typeof patch.footer === 'object') {
+      next.footer = normalizeFooterSettings(
+        { ...(before.footer || defaultFooterSettings), ...patch.footer },
+        before.footer || defaultFooterSettings
+      );
+    }
     const saved = await upsertState('adminSettings', next);
     res.json({ message: 'Ayarlar guncellendi', settings: saved });
     writeAdminAudit({
@@ -5429,6 +6379,44 @@ app.put('/api/admin/settings', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: 'Ayarlar güncellenemedi', error: error.message });
+  }
+});
+
+app.get('/api/admin/content-pages', async (req, res) => {
+  try {
+    const pages = await getOrCreateState('managedPages', mockManagedPages);
+    res.json({ pages: normalizeManagedPagesState(pages, defaultManagedPages) });
+  } catch (error) {
+    res.status(500).json({ message: 'Icerik sayfalari alinamadi', error: error.message });
+  }
+});
+
+app.put('/api/admin/content-pages/:slug', async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').trim();
+    if (!defaultManagedPages[slug]) {
+      return res.status(404).json({ message: 'Sayfa bulunamadi' });
+    }
+    const beforeAll = await getOrCreateState('managedPages', mockManagedPages);
+    const beforePage = beforeAll[slug] || defaultManagedPages[slug];
+    const nextAll = {
+      ...beforeAll,
+      [slug]: normalizeManagedPage({ ...beforePage, ...(req.body || {}), slug }, defaultManagedPages[slug])
+    };
+    const savedAll = await upsertState('managedPages', normalizeManagedPagesState(nextAll, defaultManagedPages));
+    const savedPage = savedAll[slug];
+    res.json({ message: 'Icerik sayfasi guncellendi', page: savedPage, pages: savedAll });
+    writeAdminAudit({
+      req,
+      action: 'ADMIN_CONTENT_PAGE_UPDATE',
+      entityType: 'ManagedPage',
+      entityId: slug,
+      before: beforePage,
+      after: savedPage,
+      status: 200
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Icerik sayfasi guncellenemedi', error: error.message });
   }
 });
 
@@ -6101,13 +7089,80 @@ app.put('/api/shipping/rates', async (req, res) => {
   }
 });
 
+app.get('/api/admin/payments/methods', async (req, res) => {
+  try {
+    const methods = await getPaymentMethodsState();
+    res.json({ methods: sanitizePaymentMethodsForClient(methods, true) });
+  } catch (error) {
+    res.status(500).json({ message: 'Odeme yontemleri alinamadi', error: error.message });
+  }
+});
+
+app.put('/api/admin/payments/methods/:code', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    const beforeState = await getPaymentMethodsState();
+    const methods = Array.isArray(beforeState) ? [...beforeState] : [];
+    const index = methods.findIndex((method) => String(method?.code || '').trim() === code);
+    if (index === -1) return res.status(404).json({ message: 'Odeme yontemi bulunamadi' });
+
+    const before = { ...methods[index] };
+    const patch = req.body || {};
+    const next = {
+      ...before,
+      config: {
+        apiKey: before?.config?.apiKey || '',
+        secretKey: before?.config?.secretKey || '',
+        webhookUrl: before?.config?.webhookUrl || ''
+      }
+    };
+
+    if (typeof patch.isActive === 'boolean') {
+      const activeCount = methods.filter((method) => method?.isActive).length;
+      if (!patch.isActive && before.isActive && activeCount <= 1) {
+        return res.status(400).json({ message: 'En az bir odeme yontemi aktif kalmalidir' });
+      }
+      next.isActive = patch.isActive;
+    }
+
+    if (patch.config && typeof patch.config === 'object') {
+      ['apiKey', 'secretKey', 'webhookUrl'].forEach((key) => {
+        if (typeof patch.config[key] === 'string') {
+          next.config[key] = patch.config[key].trim();
+        }
+      });
+    }
+
+    methods[index] = next;
+    const saved = await upsertState('paymentMethods', methods);
+    res.json({
+      message: 'Odeme yontemi guncellendi',
+      method: sanitizePaymentMethodsForClient([next], true)[0],
+      methods: sanitizePaymentMethodsForClient(saved, true)
+    });
+    writeAdminAudit({
+      req,
+      action: 'PAYMENT_METHOD_UPDATE',
+      entityType: 'PaymentMethod',
+      entityId: code,
+      before: sanitizePaymentMethodsForClient([before], false)[0],
+      after: sanitizePaymentMethodsForClient([next], false)[0],
+      metadata: { configUpdated: Boolean(patch?.config) },
+      status: 200
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Odeme yontemi guncellenemedi', error: error.message });
+  }
+});
+
 // Payment routes (standalone mock)
-app.get('/api/payments/methods', (req, res) => {
-  res.json([
-    { _id: '1', name: 'Kredi Kartı', code: 'credit_card', isActive: true },
-    { _id: '2', name: 'Havale/EFT', code: 'bank_transfer', isActive: true },
-    { _id: '3', name: 'Kapıda Ödeme', code: 'cash_on_delivery', isActive: true }
-  ]);
+app.get('/api/payments/methods', async (req, res) => {
+  try {
+    const methods = await getPaymentMethodsState();
+    res.json(sanitizePaymentMethodsForClient(methods, false));
+  } catch (error) {
+    res.status(500).json({ message: 'Odeme yontemleri alinamadi', error: error.message });
+  }
 });
 
 app.get('/api/payments/installment-options/:amount', (req, res) => {
@@ -6243,6 +7298,9 @@ ${apiEndpoints.map(e => `<tr><td><span class="method ${e.method.toLowerCase()}">
 });
 
 app.get('/__debug/admin-fallback', (req, res, next) => {
+  if (!isLocalDebugRequest(req)) {
+    return res.status(403).json({ message: 'Debug endpoint sadece localhost icin acik' });
+  }
   if (!isDemoMode()) {
     return next();
   }
@@ -6266,7 +7324,15 @@ app.use('*', (req, res) => {
     }
     const indexPath = path.join(buildPath, 'index.html');
     if (fs.existsSync(indexPath)) {
-      res.setHeader('Cache-Control', 'no-store');
+      // #region debug-point P2:spa-fallback
+      reportDebug('P2', 'spa fallback serving index', {
+        path: req.path,
+        originalUrl: req.originalUrl,
+        indexPath,
+        accept: req.headers.accept || ''
+      });
+      // #endregion
+      applySpaDocumentHeaders(res);
       return res.sendFile(indexPath);
     }
   }

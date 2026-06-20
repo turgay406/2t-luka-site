@@ -18,6 +18,79 @@ const fallbackCampaigns = [
   { _id: 'camp_fallback_3', name: 'Ağır Parçada Kargo Bizden', code: 'KARGO2500', discount: 'Kargo', validUntil: '30 Eylül 2026', active: true },
 ];
 
+const managedPageFallbacks = {
+  about: {
+    title: 'Hakkımızda',
+    subtitle: '2T LUKA; güvenilir tedarik, net iletişim ve servis odaklı deneyimle büyüyen modern bir e-ticaret markasıdır.',
+    introTitle: 'Marka Hikayemiz',
+    introText: 'Müşteri memnuniyetini, operasyon hızını ve sürdürülebilir kaliteyi merkeze alan bir yapı kuruyoruz. Hem bireysel kullanıcılar hem de kurumsal müşteriler için güven veren bir alışveriş deneyimi tasarlıyoruz.',
+    sections: [
+      { title: 'Misyonumuz', body: 'Doğru ürünü, doğru müşteriye, doğru zamanda ulaştırmak ve satış sonrasında da erişilebilir destek sunmak.' },
+      { title: 'Vizyonumuz', body: 'Türkiye genelinde güvenilir dijital mağaza deneyimiyle öne çıkan, içerik ve hizmet kalitesiyle tavsiye edilen bir marka olmak.' }
+    ],
+    ctaTitle: 'Bizimle büyüyün',
+    ctaText: 'İş birlikleri, tedarik veya kurumsal teklif talepleriniz için ekibimizle iletişime geçebilirsiniz.',
+    ctaLabel: 'İletişime Geç',
+    ctaHref: '/contact'
+  },
+  careers: {
+    title: 'Kariyer',
+    subtitle: 'Yüksek sorumluluk alan, çözüm odaklı ve müşteri deneyimini önemseyen ekip arkadaşları arıyoruz.',
+    introTitle: 'Neden 2T LUKA?',
+    introText: 'Hızlı karar alan, gelişime açık ve birlikte üretmeyi seven bir ekibiz. Operasyon, tasarım, pazarlama ve müşteri deneyimi tarafında büyüyen bir yapıya katılabilirsiniz.',
+    sections: [
+      { title: 'Çalışma Kültürü', body: 'Açık iletişim, sahiplenme ve veriye dayalı karar alma kültürüyle ilerliyoruz.' },
+      { title: 'Gelişim Fırsatları', body: 'Rolünüze göre mentorluk, süreç geliştirme sorumluluğu ve çapraz ekip çalışma imkanı sunuyoruz.' }
+    ],
+    ctaTitle: 'Başvurunu paylaş',
+    ctaText: 'CV ve kısa ön yazını destek ekibimize ilet, uygun pozisyon oluştuğunda seninle iletişime geçelim.',
+    ctaLabel: 'Kariyer İçin Yaz',
+    ctaHref: 'mailto:ik@2tluka.com'
+  },
+  stores: {
+    title: 'Mağazalarımız',
+    subtitle: 'Merkez ofisimiz ve operasyon noktalarımız üzerinden müşterilerimize hızlı hizmet veriyoruz.',
+    introTitle: 'Ziyaret ve Teslim Noktaları',
+    introText: 'Operasyon noktalarımızda önceden randevu oluşturarak kurumsal görüşme, teslimat ve destek süreçlerini planlayabilirsiniz.',
+    sections: [
+      { title: 'İstanbul Merkez', body: 'Atatürk Mah. Teknoloji Cad. No:1\nÜmraniye / İstanbul\nHafta içi 09:00 - 18:30' },
+      { title: 'Ankara Operasyon', body: 'Ostim OSB 1208. Sok. No:14\nYenimahalle / Ankara\nHafta içi 09:00 - 18:00' }
+    ],
+    ctaTitle: 'Ziyaret planla',
+    ctaText: 'Mağaza ziyareti, ürün teslimi veya kurumsal görüşme için önce bizimle iletişime geçebilirsin.',
+    ctaLabel: 'Randevu Talep Et',
+    ctaHref: '/contact'
+  },
+  'help-center': {
+    title: 'Yardım Merkezi',
+    subtitle: 'Sipariş, teslimat, ödeme ve üyelik süreçlerine dair temel yardımı tek sayfada topladık.',
+    introTitle: 'Sana nasıl yardımcı olabiliriz?',
+    introText: 'En sık ihtiyaç duyulan başlıkları bu merkezden yönetebilir, müşterilerin yönleneceği temel destek bilgisini güncel tutabilirsin.',
+    sections: [
+      { title: 'Sipariş Desteği', body: 'Sipariş takibi, ödeme onayı, teslimat planı ve fatura süreçleri için destek ekibimiz yönlendirme yapar.' },
+      { title: 'Hesap ve Üyelik', body: 'Şifre yenileme, adres güncelleme, üyelik erişimi ve bildirim tercihleri için hesap ayarlarını kullanabilirsin.' }
+    ],
+    ctaTitle: 'Canlı destek gerekirse',
+    ctaText: 'Çözüm bulamadığın durumlarda destek ekibimize e-posta gönder veya iletişim formunu kullan.',
+    ctaLabel: 'Destek Formuna Git',
+    ctaHref: '/contact'
+  },
+  returns: {
+    title: 'İade & Değişim',
+    subtitle: 'Ürün iadesi, değişim ve süreç koşullarını açık ve şeffaf şekilde yönetebilmen için bu alanı kullanabilirsin.',
+    introTitle: 'İade Politikamız',
+    introText: 'Kullanılmamış, tekrar satılabilir durumda ve orijinal ambalajı bozulmamış ürünlerde iade veya değişim süreci başlatılabilir.',
+    sections: [
+      { title: 'İade Süresi', body: 'Sipariş tesliminden itibaren 14 gün içinde başvuru oluşturulabilir. Kurumsal işlemlerde farklı süreçler ayrıca belirtilebilir.' },
+      { title: 'İnceleme ve Onay', body: 'Ürün depoya ulaştıktan sonra kalite kontrol ekibi inceleme yapar ve uygun durumlarda iade veya değişim onayı verir.' }
+    ],
+    ctaTitle: 'Talep oluştur',
+    ctaText: 'İade veya değişim talebi için sipariş numaran ve kısa açıklaman ile destek ekibine yazabilirsin.',
+    ctaLabel: 'Destek Ekibine Yaz',
+    ctaHref: '/contact'
+  }
+};
+
 // ─── Contact Page ───
 export const Contact = () => {
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' });
@@ -287,11 +360,106 @@ export const KVKK = () => (
   </Container>
 );
 
+const ManagedStaticPage = ({ slug }) => {
+  const [page, setPage] = useState(managedPageFallbacks[slug] || null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadPage = async () => {
+      try {
+        const res = await fetchWithTimeout(`/api/pages/${slug}`, { signal: controller.signal }, 4000);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.message || 'Sayfa icerigi alinamadi');
+        if (data?.page) {
+          setPage({ ...(managedPageFallbacks[slug] || {}), ...data.page });
+        }
+      } catch (error) {
+        if (error?.name !== 'AbortError') {
+          setPage(managedPageFallbacks[slug] || null);
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadPage();
+    return () => controller.abort();
+  }, [slug]);
+
+  if (loading && !page) {
+    return (
+      <Container maxWidth="lg" sx={{ py: 5 }}>
+        <Skeleton variant="text" width={240} height={56} />
+        <Skeleton variant="text" width="70%" height={32} sx={{ mb: 2 }} />
+        <Skeleton variant="rounded" height={180} sx={{ mb: 3 }} />
+        <Grid container spacing={3}>
+          <Grid item xs={12} md={6}><Skeleton variant="rounded" height={220} /></Grid>
+          <Grid item xs={12} md={6}><Skeleton variant="rounded" height={220} /></Grid>
+        </Grid>
+      </Container>
+    );
+  }
+
+  if (!page) return null;
+
+  return (
+    <Container maxWidth="lg" sx={{ py: 5 }}>
+      <Box sx={{ textAlign: 'center', mb: 5 }}>
+        <Typography variant="h4" fontWeight={800} gutterBottom>{page.title}</Typography>
+        <Typography variant="body1" color="text.secondary" sx={{ maxWidth: 760, mx: 'auto' }}>
+          {page.subtitle}
+        </Typography>
+      </Box>
+
+      <Paper sx={{ p: { xs: 3, md: 4 }, borderRadius: 3, mb: 4 }}>
+        <Typography variant="h6" fontWeight={700} gutterBottom>{page.introTitle}</Typography>
+        <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.9, whiteSpace: 'pre-line' }}>
+          {page.introText}
+        </Typography>
+      </Paper>
+
+      <Grid container spacing={3} sx={{ mb: 4 }}>
+        {(page.sections || []).map((section, index) => (
+          <Grid item xs={12} md={6} key={`${slug}-${index}`}>
+            <Paper sx={{ p: 3, borderRadius: 3, height: '100%' }}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>{section.title}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.9, whiteSpace: 'pre-line' }}>
+                {section.body}
+              </Typography>
+            </Paper>
+          </Grid>
+        ))}
+      </Grid>
+
+      {(page.ctaTitle || page.ctaText) && (
+        <Paper sx={{ p: { xs: 3, md: 4 }, borderRadius: 3, textAlign: 'center', bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+          <Typography variant="h5" fontWeight={800} gutterBottom>{page.ctaTitle}</Typography>
+          <Typography variant="body1" sx={{ opacity: 0.9, maxWidth: 720, mx: 'auto', mb: 3 }}>
+            {page.ctaText}
+          </Typography>
+          {page.ctaLabel && page.ctaHref && (
+            <Button variant="contained" color="secondary" href={page.ctaHref} sx={{ borderRadius: 999 }}>
+              {page.ctaLabel}
+            </Button>
+          )}
+        </Paper>
+      )}
+    </Container>
+  );
+};
+
+export const ManagedAbout = () => <ManagedStaticPage slug="about" />;
+export const Careers = () => <ManagedStaticPage slug="careers" />;
+export const StoresPage = () => <ManagedStaticPage slug="stores" />;
+export const HelpCenterPage = () => <ManagedStaticPage slug="help-center" />;
+export const ReturnsPage = () => <ManagedStaticPage slug="returns" />;
+
 // ─── Campaigns Page ───
 export const Campaigns = () => {
   const navigate = useNavigate();
   const [campaigns, setCampaigns] = useState(fallbackCampaigns);
   const [loading, setLoading] = useState(true);
+  const showCampaignSkeleton = loading && campaigns.length === 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -328,7 +496,7 @@ export const Campaigns = () => {
         <Chip icon={<Verified />} label="Servis ve filo destekli teklif akisi" variant="outlined" />
       </Box>
       <Grid container spacing={3}>
-        {loading ? Array.from({ length: 4 }).map((_, index) => (
+        {showCampaignSkeleton ? Array.from({ length: 4 }).map((_, index) => (
           <Grid item xs={12} sm={6} key={index}>
             <Skeleton variant="rounded" height={240} />
           </Grid>

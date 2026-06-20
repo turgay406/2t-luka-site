@@ -156,24 +156,70 @@ Not: Windows native Node runtime önerilmez (Docker ana çalışma yoludur).
 ```env
 NODE_ENV=development
 PORT=5000
-MONGODB_URI=mongodb://2t-luka-mongo:27017/ecommerce-platform
-JWT_SECRET=change-me-local-only
-DEV_ADMIN_EMAIL=
-DEV_ADMIN_PASSWORD=
-DEV_USER_EMAIL=
-DEV_USER_PASSWORD=
+MONGODB_URI=mongodb://127.0.0.1:27017/2t-luka-dev
+JWT_SECRET=replace_with_strong_random_secret_min_32_chars
+DEV_ADMIN_EMAIL=admin@example.local
+DEV_ADMIN_PASSWORD=change_me_local_only
+DEV_USER_EMAIL=user@example.local
+DEV_USER_PASSWORD=change_me_local_only
 DEMO_MODE=false
+```
+
+Not:
+
+- `.env` ve `.env.local` Git'e commit edilmemelidir.
+- Local development icin gercek `JWT_SECRET` degerini `.env.local` icinde tanimlayin.
+- Local makinede gerekirse `.env.local` ile `.env` degerleri override edilebilir.
+- Windows host Node runtime ile `docker compose up -d mongo` kullaniyorsaniz `MONGODB_URI` degerini `mongodb://127.0.0.1:27018/ecommerce-platform` olarak ayarlayin.
+- Production'da `DEMO_MODE=false` olmali ve `JWT_SECRET` guclu olmalidir.
+
+## 9.1 Temiz Baslangic
+
+Tek komutla gürültü temizliği ve sabit çalışma akışı:
+
+```bash
+npm run ports:stop
+npm run archive:noise
+```
+
+Tam temiz başlangıç:
+
+```bash
+npm run start:clean
+```
+
+Local demo modu (`3000` frontend + `5000` backend):
+
+```bash
+# once .env.local icinde JWT_SECRET ve gerekirse demo kullanici bilgilerini tanimlayin
+npm run dev:local-demo
+```
+
+Sadece `5000` üzerinden local demo çalışma:
+
+```bash
+# once .env.local icinde JWT_SECRET ve gerekirse demo kullanici bilgilerini tanimlayin
+npm run build
+npm run start:dev-demo:5000
+```
+
+Sadece `5000` için tam temiz başlangıç:
+
+```bash
+npm run start:clean-dev-demo:5000
 ```
 
 ## 10. Güvenlik Notları
 
 - `.env` Git’e girmemeli.
+- `.env.local` sadece local override icin kullanilmali ve Git'e girmemeli.
 - `JWT_SECRET` zorunlu olmalı.
+- Development/demo modda da `JWT_SECRET` zorunludur; fallback secret kullanilmaz.
 - Production’da seed çalışmamalı.
 - Production’da `DEMO_MODE` kapalı olmalı.
-- Production’da mock fallback kullanılmamalı.
+- Production’da DB yoksa katalog endpointleri mock fallback yerine `503` döner.
 - Admin API frontend guard’a değil backend role guard’a bağlı.
-- Hardcoded JWT fallback P0.5 güvenlik borcu olarak duruyor.
+- `server:dev-demo` sadece local demo içindir; production'da `npm start` kullanilmalidir.
 
 ## 11. API Durumu
 

@@ -3,9 +3,83 @@ import {
   Container, Typography, TextField, Button, Box, Paper, Grid, Switch,
   FormControlLabel, Divider, Select, MenuItem, FormControl, InputLabel, Alert
 } from '@mui/material';
-import { Save, Store, Email, Phone, Palette } from '@mui/icons-material';
+import { Save, Store, Email, Phone, Palette, ViewCompact } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { fetchWithTimeout } from '../../../utils/fetchWithTimeout';
+
+const defaultFooterSettings = {
+  aboutTitle: '2T LUKA',
+  aboutText: 'Modern yaşamın ihtiyaçlarına uygun, kaliteli ve şık ürünleri en uygun fiyatlarla sunuyoruz. Müşteri memnuniyeti odaklı hizmet anlayışımızla Türkiye\'nin dört bir yanına ulaşıyoruz.',
+  officeLabel: 'Merkez Ofis',
+  addressLine1: 'Atatürk Mah. Teknoloji Cad. No:1',
+  addressLine2: 'Ümraniye / İstanbul',
+  phone: '0850 000 00 00',
+  email: 'destek@2tluka.com',
+  sections: [
+    {
+      key: 'kurumsal',
+      title: 'Kurumsal',
+      links: [
+        { label: 'Hakkımızda', href: '/about' },
+        { label: 'Blog', href: '/blog' },
+        { label: 'Kariyer', href: '/careers' },
+        { label: 'Kampanyalar', href: '/campaigns' },
+        { label: 'Mağazalarımız', href: '/stores' }
+      ]
+    },
+    {
+      key: 'destek',
+      title: 'Müşteri Hizmetleri',
+      links: [
+        { label: 'Yardım Merkezi', href: '/help-center' },
+        { label: 'Sıkça Sorulan Sorular', href: '/faq' },
+        { label: 'Sipariş Takibi', href: '/order-tracking' },
+        { label: 'İade & Değişim', href: '/returns' },
+        { label: 'Kullanım Kılavuzları', href: '/guides' }
+      ]
+    }
+  ],
+  socials: [
+    { key: 'facebook', label: 'Facebook', href: 'https://facebook.com', enabled: true },
+    { key: 'instagram', label: 'Instagram', href: 'https://instagram.com', enabled: true },
+    { key: 'twitter', label: 'Twitter', href: 'https://x.com', enabled: true },
+    { key: 'youtube', label: 'YouTube', href: 'https://youtube.com', enabled: true }
+  ],
+  copyrightText: '© 2026 2T LUKA E-Ticaret A.Ş. Tüm hakları saklıdır.'
+};
+
+const serializeLinks = (links = []) => links.map((item) => `${item.label}|${item.href}`).join('\n');
+const parseLinks = (value = '') => value
+  .split('\n')
+  .map((line) => line.trim())
+  .filter(Boolean)
+  .map((line) => {
+    const [label, href] = line.split('|').map((item) => String(item || '').trim());
+    return { label, href };
+  })
+  .filter((item) => item.label && item.href);
+
+const serializeSocials = (items = []) => items.map((item) => `${item.label}|${item.href}|${item.enabled ? '1' : '0'}`).join('\n');
+const parseSocials = (value = '') => value
+  .split('\n')
+  .map((line) => line.trim())
+  .filter(Boolean)
+  .map((line, index) => {
+    const [label, href, enabled] = line.split('|').map((item) => String(item || '').trim());
+    return {
+      key: label ? label.toLowerCase().replace(/[^a-z0-9]+/g, '-') : `social-${index + 1}`,
+      label,
+      href,
+      enabled: enabled !== '0'
+    };
+  })
+  .filter((item) => item.label && item.href);
+
+const createFooterEditorState = (footer = defaultFooterSettings) => ({
+  sectionOneLinks: serializeLinks(footer.sections?.[0]?.links || defaultFooterSettings.sections[0].links),
+  sectionTwoLinks: serializeLinks(footer.sections?.[1]?.links || defaultFooterSettings.sections[1].links),
+  socials: serializeSocials(footer.socials || defaultFooterSettings.socials)
+});
 
 const AdminSettings = () => {
   const [settings, setSettings] = useState({
@@ -21,7 +95,9 @@ const AdminSettings = () => {
     freeShippingThreshold: 2500,
     taxRate: 18,
     returnDays: 30,
+    footer: defaultFooterSettings
   });
+  const [footerEditor, setFooterEditor] = useState(createFooterEditorState(defaultFooterSettings));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +109,22 @@ const AdminSettings = () => {
         const res = await fetchWithTimeout('/api/admin/settings', { signal: controller.signal }, 4000);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.message || 'Ayarlar alınamadı');
-        if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+        if (data?.settings) {
+          setSettings((prev) => {
+            const merged = {
+              ...prev,
+              ...data.settings,
+              footer: {
+                ...defaultFooterSettings,
+                ...(data.settings.footer || {}),
+                sections: data.settings.footer?.sections || defaultFooterSettings.sections,
+                socials: data.settings.footer?.socials || defaultFooterSettings.socials
+              }
+            };
+            setFooterEditor(createFooterEditorState(merged.footer));
+            return merged;
+          });
+        }
       } catch (error) {
         if (error?.name !== 'AbortError') {
           toast.warning(error?.message || 'Ayarlar zamaninda yuklenemedi, varsayilan degerler kullaniliyor');
@@ -50,17 +141,59 @@ const AdminSettings = () => {
     setSettings({ ...settings, [field]: value });
   };
 
+  const handleFooterFieldChange = (field, value) => {
+    setSettings((prev) => ({
+      ...prev,
+      footer: {
+        ...prev.footer,
+        [field]: value
+      }
+    }));
+  };
+
   const handleSave = async () => {
     try {
       setBusy(true);
+      const payload = {
+        ...settings,
+        footer: {
+          ...settings.footer,
+          sections: [
+            {
+              key: settings.footer?.sections?.[0]?.key || 'kurumsal',
+              title: settings.footer?.sections?.[0]?.title || 'Kurumsal',
+              links: parseLinks(footerEditor.sectionOneLinks)
+            },
+            {
+              key: settings.footer?.sections?.[1]?.key || 'destek',
+              title: settings.footer?.sections?.[1]?.title || 'Müşteri Hizmetleri',
+              links: parseLinks(footerEditor.sectionTwoLinks)
+            }
+          ],
+          socials: parseSocials(footerEditor.socials)
+        }
+      };
       const res = await fetchWithTimeout('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
+        body: JSON.stringify(payload)
       }, 4000);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || 'Kaydetme başarısız');
-      if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+      if (data?.settings) {
+        const merged = {
+          ...settings,
+          ...data.settings,
+          footer: {
+            ...defaultFooterSettings,
+            ...(data.settings.footer || {}),
+            sections: data.settings.footer?.sections || defaultFooterSettings.sections,
+            socials: data.settings.footer?.socials || defaultFooterSettings.socials
+          }
+        };
+        setSettings(merged);
+        setFooterEditor(createFooterEditorState(merged.footer));
+      }
       toast.success('Ayarlar başarıyla kaydedildi!');
     } catch (error) {
       toast.error(error?.message || 'Kaydetme başarısız');
@@ -163,6 +296,138 @@ const AdminSettings = () => {
             label="Misafir Ödemeye İzin Ver (Üye olmadan alışveriş)"
           />
         </Box>
+      </Paper>
+
+      <Paper sx={{ p: 3, borderRadius: 3, mt: 3 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <ViewCompact color="primary" />
+          <Typography variant="h6" fontWeight={700}>Footer Yönetimi</Typography>
+        </Box>
+        <Alert severity="info" sx={{ mb: 3, borderRadius: 2 }}>
+          Link alanlari icin her satira `Baslik|/url` formatini yazin. Sosyal linkler icin `Platform|https://...|1` kullanin. Son deger `1` aktif, `0` pasif anlamina gelir.
+        </Alert>
+        <Grid container spacing={2}>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Footer Marka Basligi"
+              value={settings.footer?.aboutTitle || ''}
+              onChange={(e) => handleFooterFieldChange('aboutTitle', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Footer Aciklama Metni"
+              value={settings.footer?.aboutText || ''}
+              onChange={(e) => handleFooterFieldChange('aboutText', e.target.value)}
+              multiline
+              rows={3}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Iletisim Basligi"
+              value={settings.footer?.officeLabel || ''}
+              onChange={(e) => handleFooterFieldChange('officeLabel', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Footer Telefon"
+              value={settings.footer?.phone || ''}
+              onChange={(e) => handleFooterFieldChange('phone', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Adres Satiri 1"
+              value={settings.footer?.addressLine1 || ''}
+              onChange={(e) => handleFooterFieldChange('addressLine1', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Adres Satiri 2"
+              value={settings.footer?.addressLine2 || ''}
+              onChange={(e) => handleFooterFieldChange('addressLine2', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Footer E-posta"
+              value={settings.footer?.email || ''}
+              onChange={(e) => handleFooterFieldChange('email', e.target.value)}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Kolon 1 Basligi"
+              value={settings.footer?.sections?.[0]?.title || ''}
+              onChange={(e) => {
+                const nextSections = [...(settings.footer?.sections || defaultFooterSettings.sections)];
+                nextSections[0] = { ...(nextSections[0] || defaultFooterSettings.sections[0]), title: e.target.value };
+                handleFooterFieldChange('sections', nextSections);
+              }}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Kolon 2 Basligi"
+              value={settings.footer?.sections?.[1]?.title || ''}
+              onChange={(e) => {
+                const nextSections = [...(settings.footer?.sections || defaultFooterSettings.sections)];
+                nextSections[1] = { ...(nextSections[1] || defaultFooterSettings.sections[1]), title: e.target.value };
+                handleFooterFieldChange('sections', nextSections);
+              }}
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Kolon 1 Linkleri"
+              value={footerEditor.sectionOneLinks}
+              onChange={(e) => setFooterEditor((prev) => ({ ...prev, sectionOneLinks: e.target.value }))}
+              multiline
+              rows={7}
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              label="Kolon 2 Linkleri"
+              value={footerEditor.sectionTwoLinks}
+              onChange={(e) => setFooterEditor((prev) => ({ ...prev, sectionTwoLinks: e.target.value }))}
+              multiline
+              rows={7}
+            />
+          </Grid>
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Sosyal Linkler"
+              value={footerEditor.socials}
+              onChange={(e) => setFooterEditor((prev) => ({ ...prev, socials: e.target.value }))}
+              multiline
+              rows={5}
+            />
+          </Grid>
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Alt Telif Metni"
+              value={settings.footer?.copyrightText || ''}
+              onChange={(e) => handleFooterFieldChange('copyrightText', e.target.value)}
+            />
+          </Grid>
+        </Grid>
       </Paper>
     </Container>
   );

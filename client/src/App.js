@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { Box, CircularProgress } from '@mui/material';
+import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -12,6 +12,12 @@ import Header from './components/Layout/Header';
 import Footer from './components/Layout/Footer';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
+import Products from './pages/Products';
+import AdminThemeShell from './pages/Admin/AdminThemeShell';
+import LiveSupport from './components/LiveSupport/LiveSupport';
+import WhatsAppButton from './components/WhatsApp/WhatsAppButton';
+import ExitIntentModal from './components/Marketing/ExitIntentModal';
+import CartReminderModal from './components/Marketing/CartReminderModal';
 
 // Context
 import { AuthProvider } from './contexts/AuthContext';
@@ -23,42 +29,118 @@ import theme from './theme';
 
 import { useAuth } from './contexts/AuthContext';
 
-const lazyNamedExport = (factory, exportName) => lazy(() => (
-  factory().then((module) => ({ default: module[exportName] }))
-));
+const CHUNK_ERROR_PATTERN = /ChunkLoadError|Loading chunk [\d]+ failed|Failed to fetch dynamically imported module/i;
+const CHUNK_RETRY_DELAY_MS = 350;
 
-const Products = lazy(() => import('./pages/Products'));
-const ProductDetail = lazy(() => import('./pages/ProductDetail'));
-const Cart = lazy(() => import('./pages/Cart'));
-const Checkout = lazy(() => import('./pages/Checkout'));
-const Login = lazy(() => import('./pages/Auth/Login'));
-const Register = lazy(() => import('./pages/Auth/Register'));
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Profile = lazy(() => import('./pages/Profile'));
-const Brands = lazy(() => import('./pages/Brands'));
-const Categories = lazy(() => import('./pages/Categories'));
-const Reports = lazy(() => import('./pages/Reports'));
-const PaymentIntegrations = lazy(() => import('./pages/PaymentIntegrations'));
-const ShippingIntegrations = lazy(() => import('./pages/ShippingIntegrations'));
-const AdminPanel = lazy(() => import('./pages/Admin/AdminPanel'));
-const Favorites = lazy(() => import('./pages/Favorites'));
-const Blog = lazy(() => import('./pages/Blog'));
-const PostDetail = lazy(() => import('./pages/PostDetail'));
-const OrderTracking = lazy(() => import('./pages/OrderTracking'));
-const Orders = lazy(() => import('./pages/Orders'));
-const AdminThemeShell = lazy(() => import('./pages/Admin/AdminThemeShell'));
-const LiveSupport = lazy(() => import('./components/LiveSupport/LiveSupport'));
-const WhatsAppButton = lazy(() => import('./components/WhatsApp/WhatsAppButton'));
-const ExitIntentModal = lazy(() => import('./components/Marketing/ExitIntentModal'));
-const CartReminderModal = lazy(() => import('./components/Marketing/CartReminderModal'));
-const Contact = lazyNamedExport(() => import('./pages/StaticPages'), 'Contact');
-const About = lazyNamedExport(() => import('./pages/StaticPages'), 'About');
-const FAQ = lazyNamedExport(() => import('./pages/StaticPages'), 'FAQ');
-const Privacy = lazyNamedExport(() => import('./pages/StaticPages'), 'Privacy');
-const Terms = lazyNamedExport(() => import('./pages/StaticPages'), 'Terms');
-const Cookies = lazyNamedExport(() => import('./pages/StaticPages'), 'Cookies');
-const KVKK = lazyNamedExport(() => import('./pages/StaticPages'), 'KVKK');
-const StaticCampaigns = lazyNamedExport(() => import('./pages/StaticPages'), 'Campaigns');
+const isChunkLoadError = (error) => {
+  const name = String(error?.name || '');
+  const message = String(error?.message || error || '');
+  return CHUNK_ERROR_PATTERN.test(`${name} ${message}`);
+};
+
+const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const hardReloadWithCacheBust = (reason) => {
+  if (typeof window === 'undefined') return;
+  try {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('__chunk_reload', String(Date.now()));
+    if (reason) {
+      nextUrl.searchParams.set('__chunk_reason', reason);
+    }
+    window.location.replace(nextUrl.toString());
+  } catch (_) {
+    window.location.reload();
+  }
+};
+
+const lazyRetry = (factory, cacheKey, { exportName } = {}) => lazy(async () => {
+  const storageKey = `lazy-reload:${cacheKey}`;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const module = await factory();
+      const resolvedModule = exportName
+        ? { default: module?.[exportName] }
+        : module;
+
+      if (!resolvedModule?.default) {
+        throw new Error(`Lazy export bulunamadi: ${cacheKey}${exportName ? `#${exportName}` : ''}`);
+      }
+
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(storageKey);
+      }
+
+      return resolvedModule;
+    } catch (error) {
+      lastError = error;
+
+      if (attempt === 0) {
+        await wait(CHUNK_RETRY_DELAY_MS);
+      }
+    }
+  }
+
+  if (isChunkLoadError(lastError) && typeof window !== 'undefined') {
+    const alreadyReloaded = window.sessionStorage.getItem(storageKey) === '1';
+
+    __appDbg('B', 'Chunk load error detected for lazy route', {
+      cacheKey,
+      exportName: exportName || null,
+      alreadyReloaded,
+      error: String(lastError)
+    });
+
+    if (!alreadyReloaded) {
+      window.sessionStorage.setItem(storageKey, '1');
+      hardReloadWithCacheBust(cacheKey);
+      return new Promise(() => { });
+    }
+
+    window.sessionStorage.removeItem(storageKey);
+  }
+
+  throw lastError;
+});
+
+const lazyNamedExport = (factory, exportName, cacheKey) => lazyRetry(
+  factory,
+  cacheKey || exportName,
+  { exportName }
+);
+
+const ProductDetail = lazyRetry(() => import('./pages/ProductDetail'), 'ProductDetail');
+const Cart = lazyRetry(() => import('./pages/Cart'), 'Cart');
+const Checkout = lazyRetry(() => import('./pages/Checkout'), 'Checkout');
+const Login = lazyRetry(() => import('./pages/Auth/Login'), 'Login');
+const Register = lazyRetry(() => import('./pages/Auth/Register'), 'Register');
+const Dashboard = lazyRetry(() => import('./pages/Dashboard'), 'Dashboard');
+const Profile = lazyRetry(() => import('./pages/Profile'), 'Profile');
+const Brands = lazyRetry(() => import('./pages/Brands'), 'Brands');
+const Categories = lazyRetry(() => import('./pages/Categories'), 'Categories');
+const Reports = lazyRetry(() => import('./pages/Reports'), 'Reports');
+const PaymentIntegrations = lazyRetry(() => import('./pages/PaymentIntegrations'), 'PaymentIntegrations');
+const ShippingIntegrations = lazyRetry(() => import('./pages/ShippingIntegrations'), 'ShippingIntegrations');
+const AdminPanel = lazyRetry(() => import('./pages/Admin/AdminPanel'), 'AdminPanel');
+const Favorites = lazyRetry(() => import('./pages/Favorites'), 'Favorites');
+const Blog = lazyRetry(() => import('./pages/Blog'), 'Blog');
+const PostDetail = lazyRetry(() => import('./pages/PostDetail'), 'PostDetail');
+const OrderTracking = lazyRetry(() => import('./pages/OrderTracking'), 'OrderTracking');
+const Orders = lazyRetry(() => import('./pages/Orders'), 'Orders');
+const Contact = lazyNamedExport(() => import('./pages/StaticPages'), 'Contact', 'StaticPages:Contact');
+const About = lazyNamedExport(() => import('./pages/StaticPages'), 'ManagedAbout', 'StaticPages:ManagedAbout');
+const Careers = lazyNamedExport(() => import('./pages/StaticPages'), 'Careers', 'StaticPages:Careers');
+const StoresPage = lazyNamedExport(() => import('./pages/StaticPages'), 'StoresPage', 'StaticPages:StoresPage');
+const HelpCenterPage = lazyNamedExport(() => import('./pages/StaticPages'), 'HelpCenterPage', 'StaticPages:HelpCenterPage');
+const ReturnsPage = lazyNamedExport(() => import('./pages/StaticPages'), 'ReturnsPage', 'StaticPages:ReturnsPage');
+const FAQ = lazyNamedExport(() => import('./pages/StaticPages'), 'FAQ', 'StaticPages:FAQ');
+const Privacy = lazyNamedExport(() => import('./pages/StaticPages'), 'Privacy', 'StaticPages:Privacy');
+const Terms = lazyNamedExport(() => import('./pages/StaticPages'), 'Terms', 'StaticPages:Terms');
+const Cookies = lazyNamedExport(() => import('./pages/StaticPages'), 'Cookies', 'StaticPages:Cookies');
+const KVKK = lazyNamedExport(() => import('./pages/StaticPages'), 'KVKK', 'StaticPages:KVKK');
+const StaticCampaigns = lazyNamedExport(() => import('./pages/StaticPages'), 'Campaigns', 'StaticPages:Campaigns');
 
 const readBootstrappedAdmin = () => {
   if (typeof window === 'undefined') return null;
@@ -109,6 +191,90 @@ const RouteFallback = () => (
     <CircularProgress color="secondary" />
   </Box>
 );
+
+class OptionalWidgetsBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    __appDbg('B', 'Optional widgets boundary caught render error', {
+      error: String(error),
+      stack: errorInfo?.componentStack || ''
+    });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
+class RouteErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    __appDbg('B', 'Route boundary caught render error', {
+      error: String(error),
+      stack: errorInfo?.componentStack || ''
+    });
+  }
+
+  handleReload = () => {
+    if (typeof window !== 'undefined') {
+      hardReloadWithCacheBust('route-boundary');
+    }
+  };
+
+  render() {
+    if (!this.state.error) {
+      return this.props.children;
+    }
+
+    const isChunkError = isChunkLoadError(this.state.error);
+
+    return (
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '40vh',
+          gap: 2,
+          px: 3,
+          textAlign: 'center'
+        }}
+      >
+        <Typography variant="h5" fontWeight={700}>
+          {isChunkError ? 'Sayfa modulu yeniden yukleniyor' : 'Sayfa yuklenemedi'}
+        </Typography>
+        <Typography color="text.secondary" sx={{ maxWidth: 560 }}>
+          {isChunkError
+            ? 'Gecici bir paket yukleme sorunu algilandi. Tekrar denemek icin sayfayi yenileyebilirsiniz.'
+            : 'Bu rota render edilirken beklenmeyen bir hata olustu.'}
+        </Typography>
+        <Button variant="contained" color="secondary" onClick={this.handleReload}>
+          Sayfayi Yenile
+        </Button>
+      </Box>
+    );
+  }
+}
 
 const DeferredPublicWidgets = () => {
   const [showWidgets, setShowWidgets] = useState(false);
@@ -218,6 +384,10 @@ const NormalRoutes = () => {
       <Route path="/campaigns" element={<StaticCampaigns />} />
       <Route path="/contact" element={<Contact />} />
       <Route path="/about" element={<About />} />
+      <Route path="/careers" element={<Careers />} />
+      <Route path="/stores" element={<StoresPage />} />
+      <Route path="/help-center" element={<HelpCenterPage />} />
+      <Route path="/returns" element={<ReturnsPage />} />
       <Route path="/faq" element={<FAQ />} />
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/terms" element={<Terms />} />
@@ -258,14 +428,18 @@ const AppShell = () => {
     <div className="App">
       {!hidePublicLayout && <Header />}
       <main style={{ minHeight: 'calc(100vh - 200px)' }}>
-        <Suspense fallback={<RouteFallback />}>
-          <NormalRoutes />
-        </Suspense>
+        <RouteErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            <NormalRoutes />
+          </Suspense>
+        </RouteErrorBoundary>
       </main>
       {!hidePublicLayout && <Footer />}
 
       {!hidePublicLayout && (
-        <DeferredPublicWidgets />
+        <OptionalWidgetsBoundary>
+          <DeferredPublicWidgets />
+        </OptionalWidgetsBoundary>
       )}
 
       <ToastContainer
@@ -289,7 +463,9 @@ function App() {
     // #region debug-point A:app-mounted
     __appDbg('A', 'App mounted', { href: window.location.href });
     // #endregion
-    if (window.__hideInitialLoader) {
+    if (window.__markAppBootstrapped) {
+      window.__markAppBootstrapped();
+    } else if (window.__hideInitialLoader) {
       window.__hideInitialLoader();
       // #region debug-point E:loader-hide-called
       __appDbg('E', 'window.__hideInitialLoader invoked by App');

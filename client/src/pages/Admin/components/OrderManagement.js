@@ -10,10 +10,26 @@ import { toast } from 'react-toastify';
 
 const statusMap = {
   pending: { label: 'Beklemede', color: 'default' },
+  confirmed: { label: 'Onaylandi', color: 'info' },
+  preparing: { label: 'Hazırlaniyor', color: 'warning' },
   processing: { label: 'Hazırlanıyor', color: 'warning' },
   shipped: { label: 'Kargoda', color: 'info' },
   delivered: { label: 'Teslim Edildi', color: 'success' },
   cancelled: { label: 'İptal', color: 'error' },
+  returned: { label: 'Iade', color: 'secondary' },
+};
+
+const getOrderStatus = (order) => order?.orderStatus || order?.status || 'pending';
+const getOrderTotal = (order) => Number(order?.grandTotal ?? order?.total ?? 0);
+const getCustomerLabel = (order) => order?.customerName || order?.shippingAddress?.fullName || order?.user || '-';
+const formatAddress = (address) => {
+  if (!address) return '-';
+  if (typeof address === 'string') return address;
+  return [
+    address.address || address.addressLine,
+    [address.district, address.city].filter(Boolean).join(' / '),
+    address.postalCode
+  ].filter(Boolean).join(', ') || '-';
 };
 
 const OrderManagement = () => {
@@ -53,9 +69,9 @@ const OrderManagement = () => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
       const orderNo = String(o?.orderNumber || o?.orderNo || '').toLowerCase();
-      const user = String(o?.customerName || o?.user || '').toLowerCase();
+      const user = String(getCustomerLabel(o)).toLowerCase();
       const matchSearch = !q || orderNo.includes(q) || user.includes(q);
-      const matchStatus = statusFilter === 'Tümü' || o?.status === statusFilter;
+      const matchStatus = statusFilter === 'Tümü' || getOrderStatus(o) === statusFilter;
       return matchSearch && matchStatus;
     });
   }, [orders, search, statusFilter]);
@@ -97,35 +113,35 @@ const OrderManagement = () => {
           <Paper sx={{ p: 2, borderRadius: 2, borderLeft: '4px solid', borderColor: 'warning.main' }}>
             <Schedule sx={{ color: 'warning.main', mb: 0.5 }} />
             <Typography variant="caption" color="text.secondary" display="block">Bekleyen</Typography>
-            <Typography variant="h5" fontWeight={800}>{orders.filter(o => o.status === 'pending').length}</Typography>
+            <Typography variant="h5" fontWeight={800}>{orders.filter((o) => getOrderStatus(o) === 'pending').length}</Typography>
           </Paper>
         </Grid>
         <Grid item xs={6} md={2.4}>
           <Paper sx={{ p: 2, borderRadius: 2, borderLeft: '4px solid', borderColor: 'info.main' }}>
             <Pending sx={{ color: 'info.main', mb: 0.5 }} />
             <Typography variant="caption" color="text.secondary" display="block">Hazırlanan</Typography>
-            <Typography variant="h5" fontWeight={800}>{orders.filter(o => o.status === 'processing').length}</Typography>
+            <Typography variant="h5" fontWeight={800}>{orders.filter((o) => getOrderStatus(o) === 'processing').length}</Typography>
           </Paper>
         </Grid>
         <Grid item xs={6} md={2.4}>
           <Paper sx={{ p: 2, borderRadius: 2, borderLeft: '4px solid', borderColor: 'primary.main' }}>
             <LocalShipping sx={{ color: 'primary.main', mb: 0.5 }} />
             <Typography variant="caption" color="text.secondary" display="block">Kargoda</Typography>
-            <Typography variant="h5" fontWeight={800}>{orders.filter(o => o.status === 'shipped').length}</Typography>
+            <Typography variant="h5" fontWeight={800}>{orders.filter((o) => getOrderStatus(o) === 'shipped').length}</Typography>
           </Paper>
         </Grid>
         <Grid item xs={6} md={2.4}>
           <Paper sx={{ p: 2, borderRadius: 2, borderLeft: '4px solid', borderColor: 'success.main' }}>
             <CheckCircle sx={{ color: 'success.main', mb: 0.5 }} />
             <Typography variant="caption" color="text.secondary" display="block">Teslim</Typography>
-            <Typography variant="h5" fontWeight={800}>{orders.filter(o => o.status === 'delivered').length}</Typography>
+            <Typography variant="h5" fontWeight={800}>{orders.filter((o) => getOrderStatus(o) === 'delivered').length}</Typography>
           </Paper>
         </Grid>
         <Grid item xs={6} md={2.4}>
           <Paper sx={{ p: 2, borderRadius: 2, borderLeft: '4px solid', borderColor: 'secondary.main' }}>
             <LocalOffer sx={{ color: 'secondary.main', mb: 0.5 }} />
             <Typography variant="caption" color="text.secondary" display="block">Toplam Ciro</Typography>
-            <Typography variant="h6" fontWeight={800}>₺{(orders.reduce((s, o) => s + o.total, 0) / 1000).toFixed(1)}K</Typography>
+            <Typography variant="h6" fontWeight={800}>₺{(orders.reduce((sum, order) => sum + getOrderTotal(order), 0) / 1000).toFixed(1)}K</Typography>
           </Paper>
         </Grid>
       </Grid>
@@ -166,7 +182,8 @@ const OrderManagement = () => {
               </TableRow>
             ) : filtered.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((order) => {
               const orderNo = order?.orderNumber || order?.orderNo || '-';
-              const user = order?.customerName || order?.user || '-';
+              const user = getCustomerLabel(order);
+              const orderStatus = getOrderStatus(order);
               const created = order?.createdAt ? new Date(order.createdAt) : null;
               const dateLabel = created && !Number.isNaN(created.getTime())
                 ? created.toISOString().slice(0, 10)
@@ -179,12 +196,12 @@ const OrderManagement = () => {
                     <Typography variant="caption" color="text.secondary">{order?.email || '-'}</Typography>
                   </TableCell>
                   <TableCell>{dateLabel}</TableCell>
-                  <TableCell><Typography fontWeight={700}>₺{Number(order?.total || 0).toLocaleString('tr-TR')}</Typography></TableCell>
-                  <TableCell><Chip label={statusMap[order.status]?.label || order.status} color={statusMap[order.status]?.color} size="small" /></TableCell>
+                  <TableCell><Typography fontWeight={700}>₺{getOrderTotal(order).toLocaleString('tr-TR')}</Typography></TableCell>
+                  <TableCell><Chip label={statusMap[orderStatus]?.label || orderStatus} color={statusMap[orderStatus]?.color} size="small" /></TableCell>
                   <TableCell>
                     <FormControl size="small" sx={{ minWidth: 140 }}>
                       <Select
-                        value={order.status}
+                        value={orderStatus}
                         onChange={(e) => handleStatusChange(order._id, e.target.value)}
                         size="small"
                         variant="outlined"
@@ -217,11 +234,11 @@ const OrderManagement = () => {
           {selectedOrder && (
             <Box>
               <Grid container spacing={2} sx={{ mb: 2 }}>
-                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Müşteri</Typography><Typography fontWeight={700}>{selectedOrder.customerName || selectedOrder.user}</Typography></Grid>
+                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Müşteri</Typography><Typography fontWeight={700}>{getCustomerLabel(selectedOrder)}</Typography></Grid>
                 <Grid item xs={6}><Typography variant="caption" color="text.secondary">Tarih</Typography><Typography>{selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toISOString().slice(0, 10) : selectedOrder.date}</Typography></Grid>
-                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Durum</Typography><Chip label={statusMap[selectedOrder.status]?.label} color={statusMap[selectedOrder.status]?.color} size="small" /></Grid>
-                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Adres</Typography><Typography>{selectedOrder.shippingAddress || selectedOrder.address || '-'}</Typography></Grid>
-                {selectedOrder.cargoNo && <Grid item xs={12}><Alert severity="info" icon={<LocalShipping />}>Takip No: <strong>{selectedOrder.cargoNo}</strong></Alert></Grid>}
+                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Durum</Typography><Chip label={statusMap[getOrderStatus(selectedOrder)]?.label || getOrderStatus(selectedOrder)} color={statusMap[getOrderStatus(selectedOrder)]?.color} size="small" /></Grid>
+                <Grid item xs={6}><Typography variant="caption" color="text.secondary">Adres</Typography><Typography>{formatAddress(selectedOrder.shippingAddress || selectedOrder.address)}</Typography></Grid>
+                {selectedOrder.trackingNumber && <Grid item xs={12}><Alert severity="info" icon={<LocalShipping />}>Takip No: <strong>{selectedOrder.trackingNumber}</strong></Alert></Grid>}
               </Grid>
               <Divider sx={{ my: 1 }} />
               <Typography variant="subtitle2" fontWeight={700} gutterBottom>Ürünler</Typography>
@@ -232,7 +249,7 @@ const OrderManagement = () => {
                 </Box>
               ))}
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
-                <Typography variant="h6" fontWeight={800} color="primary">Toplam: ₺{Number(selectedOrder.total || 0).toLocaleString('tr-TR')}</Typography>
+                <Typography variant="h6" fontWeight={800} color="primary">Toplam: ₺{getOrderTotal(selectedOrder).toLocaleString('tr-TR')}</Typography>
               </Box>
             </Box>
           )}

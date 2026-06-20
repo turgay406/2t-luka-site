@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from 'react-query';
 import {
   Container, Grid, Typography, Box, Paper, TextField, Select, MenuItem,
   FormControl, InputLabel, Chip, Pagination, Slider, IconButton, InputAdornment,
@@ -21,6 +22,15 @@ import {
   autoCategoryMeta
 } from '../data/autoCatalogDemo';
 
+// #region debug-point P3:products-helper
+const __productsDbg = (hypothesisId, msg, data = {}) => {
+  if (typeof window !== 'undefined' && window.__reportDebugEvent) {
+    return window.__reportDebugEvent('client/src/pages/Products.js', hypothesisId, msg, data);
+  }
+  return Promise.resolve();
+};
+// #endregion
+
 const sortOptions = [
   { value: 'newest', label: 'Yeni Gelenler', icon: <NewReleases fontSize="small" /> },
   { value: 'popular', label: 'Cok Satanlar', icon: <TrendingUp fontSize="small" /> },
@@ -32,6 +42,17 @@ const sortOptions = [
 
 const PER_PAGE = 12;
 const ALL_OPTION = 'Tumu';
+
+const useDebouncedValue = (value, delay = 180) => {
+  const [debounced, setDebounced] = useState(value);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timeoutId);
+  }, [delay, value]);
+
+  return debounced;
+};
 
 const getPriceBounds = (items) => {
   const prices = items
@@ -63,77 +84,121 @@ const Products = () => {
   const [priceRange, setPriceRange] = useState(getPriceBounds(autoFallbackProducts));
   const [page, setPage] = useState(Number(searchParams.get('page') || 1));
   const [initialHasQueryPriceRange] = useState(() => Boolean(searchParams.get('minPrice') || searchParams.get('maxPrice')));
+  const debouncedSearch = useDebouncedValue(search);
+  const showCatalogSkeleton = loading && products.length === 0;
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set('limit', String(PER_PAGE));
+    params.set('page', String(page));
+    params.set('sort', sort);
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    if (category !== ALL_OPTION) params.set('category', category);
+    if (brand !== ALL_OPTION) params.set('brand', brand);
+    if (priceRange[0] !== availableRange[0]) params.set('minPrice', String(priceRange[0]));
+    if (priceRange[1] !== availableRange[1]) params.set('maxPrice', String(priceRange[1]));
+    return params.toString();
+  }, [availableRange, brand, category, debouncedSearch, page, priceRange, sort]);
+
+  const catalogQuery = useQuery(
+    ['products-catalog', queryString],
+    async () => {
+      // #region debug-point P4:products-fetch-start
+      __productsDbg('P4', 'products query started', { queryString });
+      // #endregion
+      const res = await fetchWithTimeout(`/api/products?${queryString}`, {}, 4000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // #region debug-point P5:products-fetch-error-response
+        __productsDbg('P5', 'products query returned non-ok response', {
+          queryString,
+          status: res.status,
+          message: data?.message || null
+        });
+        // #endregion
+        throw new Error(data?.message || 'Katalog verisi alinamadi');
+      }
+      // #region debug-point P6:products-fetch-success
+      __productsDbg('P6', 'products query resolved', {
+        queryString,
+        status: res.status,
+        total: Number(data?.total || 0),
+        productCount: Array.isArray(data?.products) ? data.products.length : 0
+      });
+      // #endregion
+      return data;
+    },
+    {
+      keepPreviousData: true,
+      staleTime: 60 * 1000,
+      onError: (error) => {
+        const fallbackCategories = buildFallbackCategories(autoFallbackProducts);
+        const fallbackBrands = buildFallbackBrands(autoFallbackProducts);
+        setProducts(autoFallbackProducts.slice(0, PER_PAGE));
+        setCategories([ALL_OPTION, ...fallbackCategories.map((item) => item.name)]);
+        setBrands([ALL_OPTION, ...fallbackBrands.map((item) => item.name)]);
+        const fallbackRange = getPriceBounds(autoFallbackProducts);
+        setAvailableRange(fallbackRange);
+        if (!initialHasQueryPriceRange) {
+          setPriceRange(fallbackRange);
+        }
+        toast.warning(error?.message || 'Demo katalog acildi');
+      }
+    }
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
+    // #region debug-point P7:products-mount
+    __productsDbg('P7', 'products page state observed', {
+      search: debouncedSearch,
+      category,
+      brand,
+      sort,
+      page,
+      loading,
+      availableMin: availableRange[0],
+      availableMax: availableRange[1],
+      currentMin: priceRange[0],
+      currentMax: priceRange[1]
+    });
+    // #endregion
+  }, [availableRange, brand, category, debouncedSearch, loading, page, priceRange, sort]);
 
-    const load = async () => {
-      try {
-        setLoading(true);
-        const [productsRes, categoriesRes, brandsRes, rangeRes] = await Promise.all([
-          fetchWithTimeout('/api/products?limit=250', { signal: controller.signal }, 4000),
-          fetchWithTimeout('/api/products/categories/all', { signal: controller.signal }, 4000),
-          fetchWithTimeout('/api/products/brands/all', { signal: controller.signal }, 4000),
-          fetchWithTimeout('/api/products/price-range', { signal: controller.signal }, 4000)
-        ]);
+  useEffect(() => {
+    setLoading(catalogQuery.isLoading || catalogQuery.isFetching);
+  }, [catalogQuery.isFetching, catalogQuery.isLoading]);
 
-        const productsData = await productsRes.json().catch(() => ({}));
-        const categoriesData = await categoriesRes.json().catch(() => []);
-        const brandsData = await brandsRes.json().catch(() => []);
-        const rangeData = await rangeRes.json().catch(() => ({}));
+  useEffect(() => {
+    const data = catalogQuery.data;
+    if (!data) return;
 
-        if (!productsRes.ok) {
-          throw new Error(productsData?.message || 'Katalog verisi alinamadi');
-        }
+    const loadedProducts = Array.isArray(data?.products) && data.products.length
+      ? data.products
+      : autoFallbackProducts.slice(0, PER_PAGE);
+    const metaCategories = Array.isArray(data?.meta?.categories) ? data.meta.categories : [];
+    const metaBrands = Array.isArray(data?.meta?.brands) ? data.meta.brands : [];
+    const metaRange = Array.isArray(data?.meta?.availableRange) && data.meta.availableRange.length === 2
+      ? data.meta.availableRange.map(Number)
+      : getPriceBounds(loadedProducts);
 
-        const loadedProducts = Array.isArray(productsData?.products) && productsData.products.length
-          ? productsData.products
-          : autoFallbackProducts;
-        const fallbackCategories = buildFallbackCategories(loadedProducts);
-        const fallbackBrands = buildFallbackBrands(loadedProducts);
-        const loadedRange = Number.isFinite(Number(rangeData?.minPrice)) && Number.isFinite(Number(rangeData?.maxPrice))
-          ? [Number(rangeData.minPrice), Number(rangeData.maxPrice)]
-          : getPriceBounds(loadedProducts);
-
-        setProducts(loadedProducts);
-        setCategories([
-          ALL_OPTION,
-          ...(Array.isArray(categoriesData) && categoriesData.length
-            ? categoriesData.map((item) => item.name).filter(Boolean)
-            : fallbackCategories.map((item) => item.name))
-        ]);
-        setBrands([
-          ALL_OPTION,
-          ...(Array.isArray(brandsData) && brandsData.length
-            ? brandsData.map((item) => item.name).filter(Boolean)
-            : fallbackBrands.map((item) => item.name))
-        ]);
-        setAvailableRange(loadedRange);
-        setPriceRange((prev) => (initialHasQueryPriceRange ? prev : loadedRange));
-      } catch (error) {
-        if (error?.name !== 'AbortError') {
-          const fallbackCategories = buildFallbackCategories(autoFallbackProducts);
-          const fallbackBrands = buildFallbackBrands(autoFallbackProducts);
-          setProducts(autoFallbackProducts);
-          setCategories([ALL_OPTION, ...fallbackCategories.map((item) => item.name)]);
-          setBrands([ALL_OPTION, ...fallbackBrands.map((item) => item.name)]);
-          const fallbackRange = getPriceBounds(autoFallbackProducts);
-          setAvailableRange(fallbackRange);
-          setPriceRange((prev) => (initialHasQueryPriceRange ? prev : fallbackRange));
-          toast.warning(error?.message || 'Demo katalog acildi');
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    load();
-    return () => controller.abort();
-  }, [initialHasQueryPriceRange]);
+    setProducts(loadedProducts);
+    setCategories([
+      ALL_OPTION,
+      ...(metaCategories.length ? metaCategories : buildFallbackCategories(autoFallbackProducts).map((item) => item.name))
+    ]);
+    setBrands([
+      ALL_OPTION,
+      ...(metaBrands.length ? metaBrands : buildFallbackBrands(autoFallbackProducts).map((item) => item.name))
+    ]);
+    setAvailableRange(metaRange);
+    if (!initialHasQueryPriceRange) {
+      setPriceRange(metaRange);
+    }
+  }, [catalogQuery.data, initialHasQueryPriceRange]);
 
   useEffect(() => {
     const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (category !== ALL_OPTION) params.set('category', category);
     if (brand !== ALL_OPTION) params.set('brand', brand);
     if (sort !== 'newest') params.set('sort', sort);
@@ -141,81 +206,39 @@ const Products = () => {
     if (priceRange[1] !== availableRange[1]) params.set('maxPrice', String(priceRange[1]));
     if (page > 1) params.set('page', String(page));
     setSearchParams(params, { replace: true });
-  }, [availableRange, brand, category, page, priceRange, search, setSearchParams, sort]);
+  }, [availableRange, brand, category, debouncedSearch, page, priceRange, setSearchParams, sort]);
 
   useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+    setCategory(searchParams.get('category') || ALL_OPTION);
+    setBrand(searchParams.get('brand') || ALL_OPTION);
+    setSort(searchParams.get('sort') || 'newest');
+    setPage(Number(searchParams.get('page') || 1));
+
     const minParam = Number(searchParams.get('minPrice'));
     const maxParam = Number(searchParams.get('maxPrice'));
     if (Number.isFinite(minParam) && Number.isFinite(maxParam)) {
       setPriceRange([minParam, maxParam]);
+    } else if (!initialHasQueryPriceRange) {
+      setPriceRange(availableRange);
     }
-  }, [searchParams]);
+  }, [availableRange, initialHasQueryPriceRange, searchParams]);
 
-  const filtered = useMemo(() => {
-    let result = [...products];
-    const needle = search.trim().toLowerCase();
-
-    if (needle) {
-      result = result.filter((product) => {
-        const haystack = [
-          product.name,
-          product.brand?.name,
-          product.category?.name,
-          product.oemCode,
-          product.stockCode,
-          product.sku
-        ].filter(Boolean).join(' ').toLowerCase();
-        return haystack.includes(needle);
-      });
-    }
-
-    if (category !== ALL_OPTION) {
-      result = result.filter((product) => product.category?.name === category);
-    }
-
-    if (brand !== ALL_OPTION) {
-      result = result.filter((product) => product.brand?.name === brand);
-    }
-
-    result = result.filter((product) => {
-      const effectivePrice = Number(product.salePrice ?? product.price ?? 0);
-      return effectivePrice >= priceRange[0] && effectivePrice <= priceRange[1];
-    });
-
-    switch (sort) {
-      case 'price-asc':
-        result.sort((a, b) => (a.salePrice ?? a.price ?? 0) - (b.salePrice ?? b.price ?? 0));
-        break;
-      case 'price-desc':
-        result.sort((a, b) => (b.salePrice ?? b.price ?? 0) - (a.salePrice ?? a.price ?? 0));
-        break;
-      case 'rating':
-        result.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
-        break;
-      case 'popular':
-        result.sort((a, b) => Number(b.soldCount || b.sold || 0) - Number(a.soldCount || a.sold || 0));
-        break;
-      case 'discount':
-        result.sort((a, b) => {
-          const aDiscount = a.salePrice ? (a.price - a.salePrice) / a.price : 0;
-          const bDiscount = b.salePrice ? (b.price - b.salePrice) / b.price : 0;
-          return bDiscount - aDiscount;
-        });
-        break;
-      default:
-        result.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-        break;
-    }
-
-    return result;
-  }, [brand, category, priceRange, products, search, sort]);
-
-  const paginated = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  const paginated = products;
+  const totalProducts = Math.max(
+    products.length,
+    Number(catalogQuery.data?.total || 0)
+  );
+  const totalPages = Math.max(1, Number(catalogQuery.data?.pagination?.pages || Math.ceil(totalProducts / PER_PAGE) || 1));
 
   useEffect(() => {
-    if (page > totalPages) setPage(1);
-  }, [page, totalPages]);
+    const currentPage = Number(catalogQuery.data?.pagination?.page || page);
+    if (page > totalPages) {
+      setPage(1);
+    } else if (currentPage !== page) {
+      setPage(currentPage);
+    }
+  }, [catalogQuery.data?.pagination?.page, page, totalPages]);
 
   const clearFilters = () => {
     setSearch('');
@@ -228,7 +251,7 @@ const Products = () => {
   };
 
   const categoryCards = useMemo(() => {
-    const counts = filtered.reduce((acc, product) => {
+    const counts = products.reduce((acc, product) => {
       const name = product.category?.name;
       if (!name) return acc;
       acc[name] = (acc[name] || 0) + 1;
@@ -240,7 +263,7 @@ const Products = () => {
       count: counts[name],
       ...(autoCategoryMeta[name] || {})
     }));
-  }, [filtered]);
+  }, [products]);
 
   const filterPanel = (
     <Box sx={{ p: 1 }}>
@@ -455,7 +478,7 @@ const Products = () => {
             )}
 
             <AnimatePresence mode="wait">
-              {loading ? (
+              {showCatalogSkeleton ? (
                 <Grid container spacing={3} key="loading">
                   {Array.from({ length: 8 }).map((_, index) => (
                     <Grid item xs={12} sm={6} lg={4} key={index}>
@@ -473,7 +496,7 @@ const Products = () => {
                 >
                   <Box sx={{ mb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                     <Typography variant="body2" color="text.secondary">
-                      {filtered.length} urun bulundu
+                      {totalProducts} urun bulundu
                     </Typography>
                     <Chip label="Demo katalog ve canli mock uyumlu" variant="outlined" size="small" />
                   </Box>

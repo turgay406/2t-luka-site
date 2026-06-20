@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import { Search, Edit, Block, CheckCircle, People, AdminPanelSettings, Storefront, PersonAdd, FileDownload } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import { downloadWithAuth } from '../../../utils/downloadWithAuth';
 
 const roleLabels = { user: 'Kullanıcı', admin: 'Admin', dealer: 'Bayi' };
 const roleColors = { user: 'default', admin: 'error', dealer: 'warning' };
@@ -129,7 +130,18 @@ const UserManagement = () => {
           <Typography variant="body2" color="text.secondary">{users.length} kullanıcı kayıtlı</Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="outlined" startIcon={<FileDownload />} onClick={() => window.open('/api/exports/users.csv', '_blank')}>Excel</Button>
+          <Button
+            variant="outlined"
+            startIcon={<FileDownload />}
+            onClick={() => {
+              downloadWithAuth('/api/exports/users.csv', 'users.csv')
+                .catch((error) => {
+                  toast.error(error?.message || 'Kullanici export basarisiz');
+                });
+            }}
+          >
+            Excel
+          </Button>
           <Button variant="contained" startIcon={<PersonAdd />} onClick={handleNew}>Yeni Kullanıcı</Button>
         </Box>
       </Box>

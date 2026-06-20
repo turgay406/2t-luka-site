@@ -1,11 +1,16 @@
 .env
+.env.local
 .env.*
 !.env.example
 node_modules/
 client/node_modules/
+client/build/
 .mongo-data/
 .mongo-data-clean/
 .mongo-test-empty/
+.dbg/
+archive/
+debug-*.md
 npm-debug.log*
 debug-node24-mongo-timeout.md
 .tmp-*

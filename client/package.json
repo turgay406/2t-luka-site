@@ -41,7 +41,7 @@
   },
   "scripts": {
     "start": "react-scripts start",
-    "build": "set GENERATE_SOURCEMAP=false&& react-scripts build",
+    "build": "node -e \"require('fs').rmSync('build',{ recursive:true, force:true })\" && set GENERATE_SOURCEMAP=false&& react-scripts build && node scripts/prune-build-assets.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },

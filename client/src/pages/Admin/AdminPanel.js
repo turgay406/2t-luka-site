@@ -9,7 +9,7 @@ import {
   Menu as MenuIcon, Search, Home, FiberManualRecord, NotificationsActive,
   SpaceDashboard, Storefront, PeopleAlt, ReceiptLong, Campaign, PhotoLibrary,
   Assessment, Tune, ExitToApp, Hub, TravelExplore, SupportAgent, LocalShipping,
-  AutoAwesome, Bolt, KeyboardCommandKey, TaskAlt, RocketLaunch, DarkMode, LightMode, Shield, HealthAndSafety
+  AutoAwesome, Bolt, KeyboardCommandKey, TaskAlt, RocketLaunch, DarkMode, LightMode, Shield, HealthAndSafety, Article
 } from '@mui/icons-material';
 import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -34,6 +34,7 @@ import SystemHealth from './components/SystemHealth';
 import AuditLog from './components/AuditLog';
 import CategoryManagement from './components/CategoryManagement';
 import BrandManagement from './components/BrandManagement';
+import ContentPageManagement from './components/ContentPageManagement';
 
 const drawerWidth = 280;
 
@@ -96,6 +97,7 @@ const AdminPanelContent = () => {
     { text: 'Destek & Otomasyon', icon: <SupportAgent />, path: '/admin/support', badge: 'VIP', section: 'Pazarlama' },
     { text: 'Analitikler', icon: <Assessment />, path: '/admin/analytics', badge: 'YENİ', section: 'Raporlama' },
     { text: 'SEO & Sosyal', icon: <TravelExplore />, path: '/admin/seo-social', section: 'Raporlama' },
+    { text: 'İçerik Sayfalari', icon: <Article />, path: '/admin/content-pages', section: 'Pazarlama' },
     { text: 'Entegrasyon Merkezi', icon: <Hub />, path: '/admin/integrations', section: 'Sistem' },
     { text: 'Kargo Entegrasyonlari', icon: <LocalShipping />, path: '/admin/shipping', section: 'Sistem' },
     { text: 'Operasyon Merkezi', icon: <LocalShipping />, path: '/admin/operations', section: 'Sistem' },
@@ -575,6 +577,7 @@ const AdminPanelContent = () => {
               <Route path="support" element={<SupportAutomationCenter />} />
               <Route path="analytics" element={<Analytics />} />
               <Route path="seo-social" element={<SeoSocialCenter />} />
+              <Route path="content-pages" element={<ContentPageManagement />} />
               <Route path="integrations" element={<IntegrationCenter />} />
               <Route path="shipping" element={<ShippingManagement />} />
               <Route path="operations" element={<OperationsCenter />} />

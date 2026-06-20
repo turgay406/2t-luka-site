@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Container, Typography, Grid, Paper, Box, Stack, Chip, Switch,
   FormControlLabel, Table, TableBody, TableCell, TableHead, TableRow, Button,
@@ -30,7 +30,7 @@ const SupportAutomationCenter = () => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const load = async (signal) => {
+  const load = useCallback(async (signal) => {
     try {
       setLoading(true);
       // #region debug-point C:support-load-start
@@ -62,33 +62,49 @@ const SupportAutomationCenter = () => {
       // #endregion
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [load]);
 
-  const toggle = async (key) => {
+  const updateFlows = async (patch) => {
+    const changedKeys = Object.keys(patch || {});
+    if (!changedKeys.length) return;
+
+    const previousValues = Object.fromEntries(changedKeys.map((key) => [key, flows[key]]));
     try {
-      const nextValue = !flows[key];
-      setFlows((prev) => ({ ...prev, [key]: nextValue }));
+      setFlows((prev) => ({ ...prev, ...patch }));
       setBusy(true);
       const res = await fetchWithTimeout('/api/admin/support/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [key]: nextValue })
+        body: JSON.stringify(patch)
       }, 4000);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || 'Güncelleme başarısız');
+      if (data?.settings) {
+        setFlows((prev) => ({ ...prev, ...data.settings }));
+      }
       toast.success('Destek / otomasyon ayari guncellendi');
     } catch (error) {
+      setFlows((prev) => ({ ...prev, ...previousValues }));
       toast.error(error?.message || 'Güncelleme başarısız');
       await load();
     } finally {
       setBusy(false);
     }
+  };
+
+  const toggle = async (key) => {
+    await updateFlows({ [key]: !flows[key] });
+  };
+
+  const togglePointsAndRecommendation = async () => {
+    const nextValue = !(flows.points && flows.recommendation);
+    await updateFlows({ points: nextValue, recommendation: nextValue });
   };
 
   const toggleAgent = async (agent) => {
@@ -221,7 +237,7 @@ const SupportAutomationCenter = () => {
                     <Email color="warning" />
                     <Typography fontWeight={700}>Puan ve Oneri Motoru</Typography>
                     <Typography variant="body2" color="text.secondary">Puan kazanma, puan harcama ve urun oneri senaryolari.</Typography>
-                    <FormControlLabel control={<Switch checked={flows.points && flows.recommendation} onChange={() => { toggle('points'); toggle('recommendation'); }} disabled={busy} />} label="Aktif" />
+                    <FormControlLabel control={<Switch checked={flows.points && flows.recommendation} onChange={togglePointsAndRecommendation} disabled={busy} />} label="Aktif" />
                   </Stack>
                 </Paper>
               </Grid>

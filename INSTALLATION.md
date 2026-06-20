@@ -36,10 +36,10 @@ cd ..
 
 ### 3. Çevre Değişkenleri
 ```bash
-# Ana klasörde .env dosyası oluşturun
-cp config.example.js config.js
+# .env.example dosyasini kopyalayin
+copy .env.example .env
 
-# config.js dosyasını kendi bilgilerinizle doldurun
+# Gercek local secret ve gerekiyorsa demo kullanici bilgilerini .env.local icinde tanimlayin
 ```
 
 ### 4. MongoDB Başlatın
@@ -80,9 +80,14 @@ DB_NAME=ecommerce
 
 #### Güvenlik
 ```env
-JWT_SECRET=çok-güçlü-jwt-anahtarı-buraya
+JWT_SECRET=replace_with_strong_random_secret_min_32_chars
 JWT_EXPIRE=7d
 ```
+
+Not:
+- Local development icin gercek `JWT_SECRET` degerini `.env.local` icine yazin.
+- `.env.local` Git'e girmez.
+- Production'da guclu ve benzersiz `JWT_SECRET` zorunludur.
 
 #### Email Servisi
 ```env

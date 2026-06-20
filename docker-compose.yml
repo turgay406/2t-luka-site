@@ -21,8 +21,9 @@ services:
       - .env
     environment:
       PORT: 5000
-      NODE_ENV: production
+      NODE_ENV: development
       MONGODB_URI: mongodb://mongo:27017/ecommerce-platform
+      JWT_SECRET: "dev-local-docker-jwt-secret-change-before-production"
     networks:
       - appnet
     ports:

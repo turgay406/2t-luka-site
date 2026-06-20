@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box, Button, Chip, CircularProgress, Container, Dialog, DialogActions,
   DialogContent, DialogTitle, Divider, FormControlLabel, Grid, LinearProgress,
@@ -103,7 +103,7 @@ const IntegrationCenterV2 = () => {
     }
   ]), [marketplaces]);
 
-  const load = async (signal) => {
+  const load = useCallback(async (signal) => {
     try {
       setLoading(true);
       const res = await fetchWithTimeout('/api/admin/integrations/state', { signal }, 4000);
@@ -124,13 +124,13 @@ const IntegrationCenterV2 = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [load]);
 
   const patchSelectedMarketplace = (field, value) => {
     setMarketplaces((prev) => prev.map((item) => (
@@ -150,6 +150,9 @@ const IntegrationCenterV2 = () => {
       }, 4000);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || 'Genel ayar kaydedilemedi');
+      if (data?.state?.toggles) {
+        setToggles((prev) => ({ ...prev, ...data.state.toggles }));
+      }
       toast.success('Genel entegrasyon ayari guncellendi');
     } catch (error) {
       toast.error(error?.message || 'Genel ayar kaydedilemedi');
@@ -207,6 +210,7 @@ const IntegrationCenterV2 = () => {
       toast.success(`${selectedMarketplace.name} ayarlari kaydedildi`);
     } catch (error) {
       toast.error(error?.message || 'Kanal ayarlari kaydedilemedi');
+      await load();
     } finally {
       setBusy(false);
     }

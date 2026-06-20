@@ -231,6 +231,7 @@ const ProductDetail = () => {
               <Stack direction="row" spacing={1} sx={{ mt: 2, flexWrap: 'wrap' }}>
                 {product.sku && <Chip size="small" label={`SKU: ${product.sku}`} />}
                 {product.stockCode && <Chip size="small" label={`Stok: ${product.stockCode}`} />}
+                {product.barcode && <Chip size="small" label={`Barkod: ${product.barcode}`} />}
                 {product.oemCode && <Chip size="small" label={`OEM: ${product.oemCode}`} color="secondary" />}
               </Stack>
             </Box>
@@ -301,6 +302,11 @@ const ProductDetail = () => {
                     {product.oemCodes?.length > 0 && (
                       <Typography variant="body2" color="text.secondary">
                         OEM Kodlari: {product.oemCodes.join(', ')}
+                      </Typography>
+                    )}
+                    {product.barcode && (
+                      <Typography variant="body2" color="text.secondary">
+                        Barkod: {product.barcode}
                       </Typography>
                     )}
                     {product.partType && (

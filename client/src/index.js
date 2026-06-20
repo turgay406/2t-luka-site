@@ -11,6 +11,20 @@ const __dbg = (hypothesisId, msg, data = {}) => {
 };
 // #endregion
 
+// #region debug-point A:runtime-scripts
+window.setTimeout(() => {
+  __dbg('A', 'runtime script snapshot', {
+    href: window.location.href,
+    currentScript: document.currentScript?.src || null,
+    scripts: Array.from(document.querySelectorAll('script[src]')).map((node) => node.getAttribute('src')),
+    performanceScripts: (window.performance?.getEntriesByType?.('resource') || [])
+      .map((entry) => entry.name)
+      .filter((name) => /static\/js\/main\.[a-f0-9]+\.js/i.test(String(name)))
+      .slice(-5)
+  });
+}, 50);
+// #endregion
+
 const showBootstrapFatalError = (error) => {
   const rootElement = document.getElementById('root');
   if (!rootElement) return;
@@ -159,7 +173,9 @@ try {
     // #endregion
 
     window.setTimeout(() => {
-      if (window.__hideInitialLoader) {
+      if (window.__markAppBootstrapped) {
+        window.__markAppBootstrapped();
+      } else if (window.__hideInitialLoader) {
         window.__hideInitialLoader();
       }
       __dbg('E', 'loader hidden after root.render');
